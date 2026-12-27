@@ -1,0 +1,4 @@
+-r requirements-detection.txt
+streamlit>=1.45,<2
+plotly>=5.24,<7
+pandas>=2.1,<4
