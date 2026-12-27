@@ -28,6 +28,6 @@ class DetectionConfig:
             raise ValueError('权重必须非负，且不能全为零')
 
 def prepare_dirs():
-    for p in [MODELS, RESULTS, DATA/'processed', DATA/'labels', DATA/'demo',
-              *[DATA/'raw'/n for n in ('normal','natural_events','cross_environment','cross_device')]]:
+    for p in [MODELS, RESULTS, DATA/'processed', DATA/'labels',
+              *[DATA/'raw'/n for n in ('normal','natural_events')]]:
         p.mkdir(parents=True, exist_ok=True)

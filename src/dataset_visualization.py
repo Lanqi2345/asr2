@@ -1,6 +1,5 @@
 import numpy as np
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 
 COLORS={'P':'#3a9cff','T':'#ffad55','S':'#23c78d','A':'#3a9cff','B':'#23c7c2'}
 
@@ -25,13 +24,3 @@ def alignment_figure(samples,start,end,sr=16000):
     fig.update_layout(height=290,template='plotly_dark',xaxis_title='真实解码音频时间 / 秒',yaxis_title='原始幅度')
     return fig
 
-def splicing_figure(samples,row,sr=16000):
-    fig=go.Figure(waveform_trace(samples,sr))
-    for s in row['segment_sequence']:
-        fig.add_vrect(x0=s['output_start_sample']/sr,x1=s['output_end_sample']/sr,
-                      fillcolor=COLORS[s['environment']],opacity=.23,line_width=0,
-                      annotation_text=f'{s["part"]}_{s["environment"]}',annotation_position='top left')
-    for t in row['splice_times']:
-        fig.add_vline(x=t,line_dash='dash',line_color='#ff5c6c')
-    fig.update_layout(height=300,template='plotly_dark',xaxis_title='输出音频时间 / 秒',yaxis_title='幅度')
-    return fig

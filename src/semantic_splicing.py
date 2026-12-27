@@ -281,7 +281,7 @@ def effective_labels(paths):
     return output
 
 def export_reviewed(paths,fold=None,manifest_path=None):
-    from .dataset_builder import assert_no_leakage
+    from .data_checks import assert_no_leakage
     from config import LABELS
     plan=load_json(paths.labels/'split_plan.json')
     decoded=load_json(paths.cache/'decoded_manifest.json')

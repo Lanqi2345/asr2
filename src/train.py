@@ -8,7 +8,7 @@ from config import DetectionConfig, MODELS, SCHEMA_VERSION
 from .preprocessing import load_audio
 from .feature_extraction import extract_features
 from .multiscale import difference_features
-from .dataset_builder import assert_no_leakage
+from .data_checks import assert_no_leakage
 from .utils import fingerprint
 
 def candidate_labels(times, splice_times, positive=.1, ignore=.3):

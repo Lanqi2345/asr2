@@ -6,7 +6,7 @@ from scipy.optimize import linear_sum_assignment
 from config import MODELS
 from .detectors import detect
 from .preprocessing import load_audio
-from .dataset_builder import assert_no_leakage
+from .data_checks import assert_no_leakage
 from .utils import fingerprint
 
 def match_points(truth, predicted, tolerance=.2):

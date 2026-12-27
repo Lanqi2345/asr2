@@ -47,7 +47,7 @@ def detect(audio, algorithm='C', config=None, features=None, model_path=None):
     if algorithm in ('D','E'):
         path = Path(model_path or MODELS/f'{algorithm}.joblib')
         if not path.exists():
-            raise ModelUnavailable(f'方案 {algorithm} 尚未训练，请先在模型训练页训练。')
+            raise ModelUnavailable(f'方案 {algorithm} 模型尚未训练。请在后台执行 python cli.py train --algorithms D E')
         # 仅允许加载用户自己在本地训练的可信 joblib 文件。
         bundle = joblib.load(path)
         if bundle['schema'] != SCHEMA_VERSION or bundle['algorithm'] != algorithm:

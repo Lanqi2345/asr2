@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from io import BytesIO
 from math import gcd
+from pathlib import Path
 import numpy as np
 import soundfile as sf
 from scipy.signal import resample_poly
@@ -18,7 +19,7 @@ class Audio:
 def load_audio(source, target_sr=16000):
     """不归一化、不降噪、不裁静音；SoundFile 的 MP3 支持取决于 libsndfile。"""
     original_sr=None
-    name=str(source) if isinstance(source,(str,__import__('pathlib').Path)) else getattr(source,'name','')
+    name=str(source) if isinstance(source,(str,Path)) else getattr(source,'name','')
     if name.lower().endswith('.m4a'):
         from .audio_decode import decode_for_playback
         source,original_sr=decode_for_playback(source)

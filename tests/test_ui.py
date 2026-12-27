@@ -1,105 +1,75 @@
 from pathlib import Path
-from streamlit.testing.v1 import AppTest
 import subprocess
 import socket
 import sys
 import time
 import urllib.request
+from streamlit.testing.v1 import AppTest
 
-def test_all_pages_render():
-    app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'app.py'),default_timeout=40).run()
-    assert not app.exception
-    for page in ('算法对比','数据集管理','模型训练','实验评估','音频检测'):
+ROOT=Path(__file__).resolve().parents[1]
+
+def _app():
+    return AppTest.from_file(str(ROOT/'app.py'),default_timeout=90).run()
+
+def _clean(app):
+    assert not app.exception,str(app.exception)
+    assert not app.error,str(app.error)
+
+def test_three_presentation_pages_only():
+    app=_app()
+    _clean(app)
+    assert app.sidebar.radio[0].options==['音频检测','算法对比','音频剪辑']
+    assert app.sidebar.radio[0].value=='音频检测'
+    for page in ('算法对比','音频剪辑','音频检测'):
         app.sidebar.radio[0].set_value(page).run()
-        assert not app.exception, f'{page}: {app.exception}'
+        _clean(app)
+        assert not any(s.label in ('审核结论','决策树数量','演示类型训练集') for s in app.selectbox)
+        assert not any(b.label in ('检查并准备录音','保存并审核下一条','开始训练并保存') for b in app.button)
 
-def test_real_composition_preview_button():
-    import pytest
-    from src.real_data import real_paths
-    paths=real_paths()
-    if not (paths.labels/'alignment_results.csv').exists():
-        pytest.skip('真实对齐未完成，不能用模拟时间戳运行该控件验收')
-    app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'app.py'),default_timeout=90).run()
-    app.sidebar.radio[0].set_value('数据集管理').run()
-    next(r for r in app.radio if r.key=='dataset_task').set_value('更多工具').run()
-    next(b for b in app.button if b.key=='semantic_preview').click().run()
-    assert not app.exception
-    assert not app.error
-    assert any(b.key=='semantic_batch' for b in app.button)
-
-def test_compact_review_save_and_advance_without_touching_real_reviews(tmp_path,monkeypatch):
-    import pytest
-    import shutil
-    from src.real_data import real_paths,RealPaths,file_sha
-    from src.semantic_splicing import read_reviews,effective_labels
-    import views.real_dataset as workspace
-    actual=real_paths()
-    if not (actual.labels/'generated_labels.json').exists():
-        pytest.skip('需要已有的真实候选')
-    original_review=actual.labels/'review_results.csv'
-    original_sha=file_sha(original_review) if original_review.exists() else None
-    isolated=RealPaths(actual.raw,actual.ground_truth,tmp_path/'data')
-    isolated.prepare()
-    for name in ('generated_labels.json','alignment_results.csv','split_plan.json'):
-        shutil.copy2(actual.labels/name,isolated.labels/name)
-    shutil.copy2(actual.cache/'decoded_manifest.json',isolated.cache/'decoded_manifest.json')
-    if (actual.cache/'integrity_report.json').exists():
-        shutil.copy2(actual.cache/'integrity_report.json',isolated.cache/'integrity_report.json')
-    monkeypatch.setattr(workspace,'real_paths',lambda:isolated)
-    app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'app.py'),default_timeout=90).run()
-    assert not app.exception
-    assert not app.tabs
-    assert not any(s.label=='语义剪接方式' for s in app.multiselect)
-    assert not any(s.label=='检测步长 / 秒' for s in app.selectbox)
-    candidate=lambda:next(s for s in app.selectbox if s.key=='quality_candidate')
-    first=candidate().value
-    next(s for s in app.selectbox if s.key=='quality_verdict_'+first).set_value('审核通过')
-    next(b for b in app.button if b.key=='quality_save').click().run()
-    assert candidate().value==first
-    assert app.warning
-    assert not read_reviews(isolated)
-    next(c for c in app.checkbox if c.key=='quality_confirm_'+first).check()
-    next(b for b in app.button if b.key=='quality_save').click().run()
-    assert not app.exception
-    assert candidate().value!=first
-    assert read_reviews(isolated)[0]['status']=='审核通过'
-    second=candidate().value
-    next(b for b in app.button if b.key=='quality_skip').click().run()
-    assert not app.exception
-    assert candidate().value!=second
-    assert len(read_reviews(isolated))==1
-    next(r for r in app.radio if r.key=='quality_filter').set_value('已通过').run()
-    assert candidate().value==first
-    next(r for r in app.radio if r.key=='dataset_task').set_value('检查切句').run()
-    assert not app.exception
-    assert any(r.label=='试听部分' for r in app.radio)
-    assert not any(b.key=='quality_save' for b in app.button)
-    next(r for r in app.radio if r.key=='dataset_task').set_value('准备数据').run()
-    assert not app.exception
-    assert any(b.key=='decode_real' for b in app.button)
-    assert (file_sha(original_review) if original_review.exists() else None)==original_sha
+def test_edit_download_then_detect_and_compare():
+    app=_app()
+    app.sidebar.radio[0].set_value('音频剪辑').run()
+    _clean(app)
+    next(s for s in app.slider if s.label=='主音频时间范围').set_value((.25,1.25)).run()
+    next(b for b in app.button if b.key=='editor_generate').click().run()
+    _clean(app)
+    result=app.session_state['edited_result']
+    assert result.audio.duration==1.
+    assert any(b.label=='下载 WAV' for b in app.get('download_button'))
+    next(b for b in app.button if b.key=='editor_detect').click().run()
+    _clean(app)
+    assert app.sidebar.radio[0].value=='音频检测'
+    assert next(r for r in app.radio if r.key=='detection_source').value=='刚生成的音频'
+    next(s for s in app.selectbox if s.label=='检测算法').set_value('C').run()
+    next(b for b in app.button if b.label=='开始检测').click().run()
+    _clean(app)
+    assert len(app.metric)==4
+    app.sidebar.radio[0].set_value('算法对比').run()
+    next(r for r in app.radio if r.key=='compare_source').set_value('刚生成的音频').run()
+    next(s for s in app.multiselect if s.label=='对比方法').set_value(['A','B','C']).run()
+    next(b for b in app.button if b.label=='运行算法对比').click().run()
+    _clean(app)
+    assert len(app.dataframe[0].value)==3
 
 def test_server_http_health():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0))
         port=sock.getsockname()[1]
-    root=Path(__file__).resolve().parents[1]
-    log=(root/'results'/'streamlit-smoke.log').open('w',encoding='utf-8')
-    process=subprocess.Popen([sys.executable,'-m','streamlit','run',str(root/'app.py'),
-                              '--server.headless','true','--server.address','127.0.0.1',
-                              '--server.port',str(port)],cwd=root,stdout=log,stderr=log)
-    try:
-        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        deadline=time.monotonic()+25
-        response=None
-        while time.monotonic()<deadline and process.poll() is None:
-            try:
-                response=opener.open(f'http://127.0.0.1:{port}/_stcore/health',timeout=1).read().decode()
-                break
-            except OSError:
-                time.sleep(.2)
-        assert response=='ok'
-    finally:
-        process.terminate()
-        process.wait(timeout=10)
-        log.close()
+    with (ROOT/'results'/'streamlit-smoke.log').open('w',encoding='utf-8') as log:
+        process=subprocess.Popen([sys.executable,'-m','streamlit','run',str(ROOT/'app.py'),
+                                  '--server.headless','true','--server.address','127.0.0.1','--server.port',str(port)],
+                                 cwd=ROOT,stdout=log,stderr=log)
+        try:
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            deadline=time.monotonic()+25
+            response=None
+            while time.monotonic()<deadline and process.poll() is None:
+                try:
+                    response=opener.open(f'http://127.0.0.1:{port}/_stcore/health',timeout=1).read().decode()
+                    break
+                except OSError:
+                    time.sleep(.2)
+            assert response=='ok'
+        finally:
+            process.terminate()
+            process.wait(timeout=10)

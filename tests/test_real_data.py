@@ -3,13 +3,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
-from src.real_data import real_paths,audit_dataset,verify_originals,read_csv_safe,RealPaths
+from src.real_data import real_paths,audit_dataset,verify_originals,read_csv_safe,RealPaths,file_sha
 from src.audio_decode import decode_record,valid_pcm
 from src.forced_alignment import normalize_transcript,read_alignments,partition_pcm,validate_timestamps
 from src.semantic_splicing import (preview_plans,compose_pcm,read_generated,generate_candidates,
                                    review_sample,export_reviewed,effective_labels)
 from src.grouped_dataset import create_split_plan,apply_split
-from src.dataset_builder import assert_no_leakage
+from src.data_checks import assert_no_leakage
 from src.utils import load_json
 
 @pytest.fixture(scope='module')
@@ -153,3 +153,32 @@ def test_unreviewed_never_enters_formal_experiment(real_corpus,tmp_path):
     if candidate:
         with pytest.raises(ValueError,match='需确认'):
             review_sample(paths,candidate['audio_id'],'审核通过',semantics_confirmed=False)
+
+def test_direct_m4a_read_is_real_and_cached(real_corpus):
+    from src.preprocessing import load_audio
+    paths,_,records=real_corpus
+    row=next(r for r in records if r['file_name']=='1-1-A.m4a')
+    source_hash=file_sha(row['file_path'])
+    a=load_audio(row['file_path'])
+    b=load_audio(row['file_path'])
+    decoded,_=sf.read(row['decoded_path'],dtype='float32')
+    assert a.original_sr==48000 and a.sr==16000
+    assert np.array_equal(a.samples,b.samples)
+    assert np.array_equal(a.samples,decoded)
+    assert file_sha(row['file_path'])==source_hash
+
+def test_existing_real_models_inference_without_training(real_corpus):
+    import joblib
+    from config import MODELS
+    from src.preprocessing import load_audio
+    from src.detectors import detect
+    paths,_,records=real_corpus
+    if not all((MODELS/f'{a}.joblib').exists() for a in 'DE'):
+        pytest.skip('没有现成模型；测试不会自动训练')
+    bundles={a:joblib.load(MODELS/f'{a}.joblib') for a in 'DE'}
+    assert bundles['D']['params']==bundles['E']['params']
+    assert np.allclose(bundles['D']['scaler'].mean_,bundles['E']['scaler'].mean_)
+    audio=load_audio(records[0]['decoded_path'])
+    for a in 'DE':
+        result=detect(audio,a)
+        assert len(result.times)==len(result.scores)>0
