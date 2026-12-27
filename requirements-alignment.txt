@@ -1,4 +1,0 @@
-# 可选：仅数据集生成阶段使用。先安装匹配的 CPU torch/torchaudio（见 docs/真实数据工作流.md）。
-funasr==1.4.30
-modelscope>=1.28,<2
-cn2an>=0.5.23,<0.6
