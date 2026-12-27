@@ -1,0 +1,4 @@
+# Use a dedicated Python 3.11 environment. Install matching torch/torchaudio first.
+funasr==1.2.6
+modelscope>=1.20,<2
+soundfile>=0.12,<1
