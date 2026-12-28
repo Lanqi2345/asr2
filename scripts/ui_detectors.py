@@ -48,8 +48,13 @@ def run(method, files, y, rate):
         model, threshold = wbd_model(files)
         score, curve = analyze(model, y, rate)
         times = peaks(np.arange(len(curve)) * .02, curve, threshold, .2) if score >= threshold else []
-        points = [dict(t=t, note=f"局部边界峰值 {curve[round(t/.02)]:.3f}") for t in times]
-        return dict(points=points, description=f"录音评分 {score:.3f}  ·  报警阈值 {threshold:.3f}")
+        points = [dict(t=t, note=f"边界峰值 {curve[round(t/.02)]:.6f}　·　阈值 {threshold:.6f}")
+                  for t in times]
+        return dict(points=points, evidence=[
+            ("录音评分（最高 4 帧均值）", f"{score:.6f}"),
+            ("报警阈值", f"{threshold:.6f}"),
+            ("最高帧分", f"{curve.max():.6f}"),
+        ])
 
     from features_unified import FULL, detect
     from run_unified import signature
@@ -63,7 +68,15 @@ def run(method, files, y, rate):
     points = []
     for p in result["alarms"]:
         ranked = sorted(p["contributions"].items(), key=lambda kv: -kv[1])
-        reasons = [NAMES[k] for k, value in ranked if value > 0][:3]
-        points.append(dict(t=p["time_s"], note="主要依据  " + " · ".join(reasons)
-                           if reasons else "综合评分达到阈值"))
-    return dict(points=points)
+        reasons = [f"{NAMES[k]} {value:+.3f}" for k, value in ranked if value > 0][:3]
+        note = f"候选得分 {p['score']:.4f}　·　阈值 {result['threshold']:.4f}"
+        if reasons:
+            note += "\n主要正向贡献　" + "　".join(reasons)
+        points.append(dict(t=p["time_s"], note=note))
+    candidates = result["candidates"]
+    best = max((p["score"] for p in candidates), default=None)
+    return dict(points=points, evidence=[
+        ("最高候选得分", f"{best:.4f}" if best is not None else "无候选点"),
+        ("报警阈值", f"{result['threshold']:.4f}"),
+        ("候选点数", str(len(candidates))),
+    ])

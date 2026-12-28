@@ -1,53 +1,11 @@
-// Local waveform display. Seeking, switching marks and replay never rerun Python.
-export default function ({ parentElement, data }) {
-  const { uid } = data;
-  // Streamlit may call the renderer again on the same host before unmount.
-  for (const old of parentElement.querySelectorAll('.deck')) {
-    if(old.uid===uid && old.dispose){
-      old.latest=data;
-      old.update?.(data);
-      return old.dispose;
-    }
-    old.dispose?.();
-    old.remove();
-  }
+// One audio element per recording. Changing methods only replaces the markers.
+export default function createPlayer(host, {bytes, truth}) {
+  if (bytes.byteLength <= 44 || bytes.byteLength % 2 || new DataView(bytes).getUint32(0) !== 0x52494646)
+    throw new Error('音频预览格式异常，请重新载入。');
   const root = document.createElement('div');
-  root.uid=uid;
-  root.latest=data;
   root.className = 'deck';
-  parentElement.appendChild(root);
-  const controller=new AbortController();
-  let cleanup;
-  root.dispose=()=>{
-    if(controller.signal.aborted)return;
-    controller.abort();
-    cleanup?.();
-    root.remove();
-  };
-  async function load(){
-    root.innerHTML='<div class="preparing" role="status">正在加载音频和波形…</div>';
-    try{
-      const response=await fetch(data.url,{signal:controller.signal,mode:'same-origin'});
-      if(!response.ok)throw new Error('Audio unavailable');
-      const bytes=await response.arrayBuffer();
-      if(controller.signal.aborted)return;
-      if(bytes.byteLength<=44 || new DataView(bytes).getUint32(0)!==0x52494646)
-        throw new Error('Invalid WAV preview');
-      cleanup=mount(root,bytes);
-    }catch(error){
-      if(controller.signal.aborted)return;
-      root.innerHTML='<div class="preparing" role="alert">音频加载失败 <button>重新加载</button></div>';
-      root.querySelector('button').onclick=load;
-    }
-  }
-  load();
-  return root.dispose;
-}
-
-function mount(root,bytes){
-  const {truth}=root.latest;
-  let marks=root.latest.marks;
-  let revision=JSON.stringify(marks);
+  host.replaceChildren(root);
+  let marks = [];
   root.innerHTML = `
     <div class="wave">
       <canvas class="main" tabindex="0" role="slider" aria-label="播放位置，左右键调整" aria-valuemin="0"></canvas>
@@ -249,7 +207,6 @@ function mount(root,bytes){
     get(m.reference?'.reference .buttons':'.predictions .buttons').appendChild(button);
     buttons.set(m,button);
   }
-  marks.forEach(add);
   refs.forEach(add);
   if(!refs.length)get('.reference .buttons').textContent='原始录音，无标注剪接点';
   reference.onchange=()=>{
@@ -272,18 +229,16 @@ function mount(root,bytes){
     if(closest)show(closest);else free(t);
     seek(selected.t);
   };
-  if(marks.length)show(marks[0]);else free(0);
-  root.update=next=>{
-    const key=JSON.stringify(next.marks);
-    if(key===revision)return;
-    revision=key;
+  free(0);
+  function update(next){
+    if(next===marks || (!marks.length && !next.length))return;
     marks.forEach(m=>buttons.delete(m));
     get('.predictions .buttons').replaceChildren();
-    marks=next.marks;
+    marks=next;
     marks.forEach(add);
     if(marks.length)show(marks[0]);else free(audio.currentTime);
     paint(main,0,duration,false);
-  };
+  }
   zoom.onclick=e=>{const [a,b]=bounds();free(a+e.offsetX/zoom.clientWidth*(b-a));seek(selected.t);};
   get('.listen').onclick=()=>{
     const [a,b]=interval();
@@ -298,10 +253,12 @@ function mount(root,bytes){
   });
   observer.observe(main);
   observer.observe(zoom);
-  return ()=>{
+  function dispose(){
     observer.disconnect();cancelAnimationFrame(animation);
     audio.onpause=audio.onplay=null;
     audio.pause();audio.removeAttribute('src');audio.load();
     URL.revokeObjectURL(url);
-  };
+    root.remove();
+  }
+  return {update,dispose};
 }

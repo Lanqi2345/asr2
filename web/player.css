@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-.deck{font:14px/1.5 Inter,"Microsoft YaHei UI","PingFang SC",sans-serif;color:#183b3a;font-variant-numeric:tabular-nums}
+.deck{font:14px/1.5 Inter,"Microsoft YaHei UI","PingFang SC",sans-serif;color:#183b3a;font-variant-numeric:tabular-nums;min-width:0}
 .wave{position:relative;overflow:hidden;background:#0d3036;border-radius:14px;color:#c5dfdd}
 .preparing{display:flex;align-items:center;justify-content:center;gap:12px;min-height:164px;border-radius:14px;background:#eff6f4;color:#37655f}
 .preparing[role=status]:before{content:"";height:17px;width:17px;border:2px solid #bcded5;border-top-color:#08685e;border-radius:50%;animation:turn .85s linear infinite}
@@ -25,7 +25,7 @@ select{margin-left:auto}
 .detail{border-radius:12px;background:#f4f8f7;padding:14px 16px;margin-top:11px;flex-wrap:wrap}
 .detail div{flex:1;min-width:170px}
 .detail b{display:block;font-size:17px}
-.detail small{display:block;font-size:13px;margin-top:4px;color:#58706d}
+.detail small{display:block;font-size:13px;margin-top:4px;color:#425f5c;white-space:pre-line;line-height:1.7;font-variant-numeric:tabular-nums}
 .listen{background:#08685e;color:white;border:0;padding:10px 14px}
 .zoom{height:80px;background:#f4f8f7;border-radius:8px;flex:1 1 200px;min-width:130px;max-width:340px}
 .error{color:#af4227}

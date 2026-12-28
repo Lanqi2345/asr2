@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>听迹 · 音频篡改检测</title>
+  <link rel="stylesheet" href="player.css">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
+      <rect width="40" height="40" rx="12" fill="#08685e"/>
+      <path d="M8 17v6m6-12v18m6-22v26m6-20v14m6-10v6" stroke="#aff6d3" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <h1><span>听迹</span>音频篡改检测</h1>
+    <small>本地分析</small>
+  </header>
+  <section class="panel settings" aria-label="检测设置">
+    <div class="source">
+      <div class="row">
+        <strong>录音来源</strong>
+        <div class="tabs" id="source" role="group" aria-label="录音来源">
+          <button data-mode="sample" aria-pressed="true">示例录音</button>
+          <button data-mode="upload" aria-pressed="false">上传音频</button>
+        </div>
+      </div>
+      <select id="samples" aria-label="示例录音" disabled><option>正在读取录音清单…</option></select>
+      <input id="file" type="file" accept=".wav,.mp3,.m4a,.flac,.ogg,.aac,.opus,.wma" hidden>
+      <button id="choose" hidden>选择或拖入音频文件</button>
+    </div>
+    <div>
+      <div class="row">
+        <strong>检测方法</strong>
+        <div class="tabs" id="methods" role="group" aria-label="检测方法">
+          <button data-method="unified" aria-pressed="true">Unified V2</button>
+          <button data-method="wbd" aria-pressed="false">WBD</button>
+        </div>
+      </div>
+      <button id="analyze" disabled>
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 8v4m4-8v12m4-14v16m4-12v8m4-6v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span>开始检测</span>
+      </button>
+    </div>
+  </section>
+  <div id="error" role="alert" hidden><span></span><button id="retry">重新载入</button></div>
+  <section class="panel workspace" aria-label="音频与检测结果">
+    <div class="row heading">
+      <h2 id="title" aria-live="polite">正在准备音频…</h2>
+      <span id="name"></span>
+    </div>
+    <div id="evidence" hidden></div>
+    <div id="player"><div role="status" class="preparing">正在加载音频和波形…</div></div>
+  </section>
+</main>
+</body>
+</html>
