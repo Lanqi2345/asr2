@@ -1,0 +1,32 @@
+[data-testid="stHeader"] {background:transparent;height:0;visibility:hidden}
+.stApp {background:#f3f6f5;color:#152f34;font-family:Inter,"Microsoft YaHei UI","PingFang SC",sans-serif}
+.stMainBlockContainer {max-width:1090px;padding:24px 38px 52px}
+.mast,.wordmark,.outcome {display:flex;align-items:center;justify-content:space-between}
+.mast {padding-bottom:17px;border-bottom:1px solid #dae4e1}
+.wordmark {font-size:20px;letter-spacing:2px;gap:12px;font-weight:750}
+.privacy {font-size:13px;color:#57716d}
+.privacy:before,.outcome strong:before {content:"";display:inline-block;width:7px;height:7px;margin-right:9px;border-radius:50%;background:#149981;vertical-align:middle}
+.intro {padding:12px 0 6px}
+.intro h1 {font-size:clamp(25px,3vw,32px);font-weight:720;letter-spacing:.01em;line-height:1.35;margin:0;padding:0}
+.intro p,.outcome p {color:#607575;font-size:14px;line-height:1.6;margin:6px 0 0}
+.st-key-desk,.st-key-listening {background:white;border:1px solid #dde7e4!important;border-radius:20px!important;padding:24px!important;box-shadow:0 3px 9px #193f3612}
+.st-key-desk [data-testid="stVerticalBlock"] {gap:12px}
+.st-key-desk [data-testid="stWidgetLabel"] p {font-size:14px;font-weight:650;color:#29433f}
+.st-key-desk [data-baseweb=select]>div {background:#f6f9f8;border-color:#d8e4e1;min-height:44px}
+.st-key-desk [data-testid="stButton"] button {min-height:44px;border-radius:11px;background:#08685e;color:#fff;border:none;font-weight:650;box-shadow:0 2px 4px #0d645224}
+.st-key-desk [data-testid="stButton"] button:hover {background:#07594f}
+.st-key-desk button:disabled {opacity:.55}
+.st-key-desk [data-testid="stCaptionContainer"] p,.st-key-listening [data-testid="stCaptionContainer"] p {color:#627875;font-size:13px;line-height:1.6}
+.st-key-desk [data-testid="stFileUploaderDropzone"] {border:1px dashed #8dbbb4;background:#f5faf9;border-radius:12px;padding:12px}
+.outcome {gap:12px;flex-wrap:wrap}
+.outcome strong {font-size:19px;font-weight:680}
+.outcome strong:before {width:10px;height:10px;vertical-align:2px}
+.outcome.idle strong:before {display:none}
+.outcome.flag strong:before {background:#da6828}
+.outcome span {max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#f0f5f4;padding:5px 11px;border-radius:8px;font-size:13px;color:#435d58}
+@media(max-width:700px){
+ .stMainBlockContainer {padding:16px 13px 32px}
+ .st-key-desk,.st-key-listening {padding:16px!important;border-radius:16px!important}
+ .intro {padding:2px 0}
+ .outcome span {max-width:100%}
+}

@@ -1,12 +1,11 @@
 """Recompute file and boundary metrics from aligned per-recording predictions."""
 import csv
-import hashlib
 import json
 
 from sklearn.metrics import roc_auc_score
 
 from detection_metrics import match_points, summarize
-from run_g import ROOT, read_split
+from audio_io import ROOT, read_split
 
 
 BASE = ROOT / "results"
@@ -98,25 +97,10 @@ def compare(out):
             raise ValueError(f"{stage} 的 WBD 模型或阈值不一致，不能合并")
         by_scheme["WBD"][split] = aligned(rows, report["records"], "WBD")
 
-    frozen = BASE / "frozen_train54_v1"
-    if (frozen / "recordings.csv").exists():
-        if read(frozen / "frozen.json")["train_sha256"] != hashlib.sha256((SPLITS / "train.csv").read_bytes()).hexdigest():
-            raise ValueError("冻结对比结果的训练清单已变化")
-        old = csv_records(frozen / "recordings.csv")
-        for name in ("G4", "J", "G", "G2", "G3", "G5", "H", "I"):
-            preds = [p for p in old if p["scheme"] == name]
-            if preds:
-                by_scheme[name] = {"train": aligned(sets["train"], preds, name)}
     unified = BASE / "unified_v2/recordings.csv"
     if unified.exists():
         preds = [p for p in csv_records(unified) if p["variant"] == "unified"]
         by_scheme["Unified_V2_LOSO"] = {"train": aligned(sets["train"], preds, "Unified_V2_LOSO")}
-    for name in ("G4", "J"):
-        for split in ("validation", "test"):
-            path = BASE / f"{name.lower()}_{split}_v1" / f"{name}_{split}.json"
-            if path.exists():
-                by_scheme.setdefault(name, {})[split] = aligned(sets[split], read(path)["records"], name)
-
     summary, detail, speakers = [], [], []
     groups = {"train54": ["train"], "test18": ["test"], "noncal72": ["train", "test"],
               "validation18": ["validation"], "all90": list(sets)}

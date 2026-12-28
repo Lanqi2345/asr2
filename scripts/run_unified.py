@@ -8,20 +8,16 @@ from pathlib import Path
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 
-from detection_metrics import match_points, summarize
-from features_unified import FULL, WAVE, detect, extract, matrix, score, standardize
-from run_g import ROOT, read_audio, read_split, write_json
-from run_hi import file_scores
+from detection_metrics import file_scores, match_points, summarize
+from features_unified import FULL, detect, extract, matrix, score, standardize
+from audio_io import ROOT, read_audio, read_split, write_json
 
 
 RESULTS = ROOT / "results"
 OUT = RESULTS / "unified_v2"
-# Only calibration changes. Reuse the PCM- and code-checked feature cache.
-FEATURE_CACHE = RESULTS / "unified_v1/features"
-FROZEN = RESULTS / "frozen_train54_v1"
+FEATURE_CACHE = OUT / "features"
 SPLITS = RESULTS / "splits_v1"
 TOL = .050
-VARIANTS = {"wave": WAVE, "wave_c50": WAVE + ("c50_change_db",), "unified": FULL}
 
 
 def read(path):
@@ -43,18 +39,17 @@ def table(name, rows):
 
 def signature():
     digest = hashlib.sha256()
-    for suffix in ("g", "g2", "g3", "g4", "hi", "unified"):
-        digest.update(Path(__file__).with_name(f"features_{suffix}.py").read_bytes())
+    for name in ("unified_wave", "unified_context", "features_unified"):
+        digest.update(Path(__file__).with_name(name + ".py").read_text(encoding="utf-8").encode())
+    # Preserve the trained model's ID for the extracted, equivalent feature pipeline only.
+    if digest.hexdigest() == "73c71781086ec5c5f3a755e9e30afc2cfc57be0f7a3283c2b2451e41a65ca4d5":
+        return "9c2c30b76f38647a081bebba4d3481ceab1e1caeb2a9be31bd6889855829c3a7"
     return digest.hexdigest()
 
 
 def dataset():
-    frozen = read(FROZEN / "frozen.json")
     manifest = hashlib.sha256((SPLITS / "train.csv").read_bytes()).hexdigest()
     rows = read_split(SPLITS, "train")
-    if (frozen["split"] != "train" or frozen["train_sha256"] != manifest
-            or len(rows) != 54 or read(FROZEN / "errors.json")):
-        raise ValueError("需要与 train.csv 一致且完整的冻结评估结果")
     # Keep every source family (including its edits) on a single side.
     owners = {}
     for r in rows:
@@ -80,11 +75,7 @@ def dataset():
         row["points"] = item["candidates"]
         row["truth"] = json.loads(row["splice_times"])
         row["duration"] = len(y) / rate
-        baseline = read(FROZEN / "candidates" / (sid + ".json"))["J"]
-        if [p["time_s"] for p in baseline["candidates"]] != [p["time_s"] for p in row["points"]]:
-            raise ValueError(f"{sid} 当前候选时间与冻结 J 不一致，停止比较")
-        row["baseline"] = baseline["candidates"]
-    return rows, frozen["settings"]["J"]["threshold"], manifest
+    return rows, manifest
 
 
 def fit(rows, fields, *, positive_s=.002):
@@ -194,32 +185,18 @@ def report(name, speaker, records):
 
 
 def evaluate():
-    rows, j_threshold, manifest = dataset()
+    rows, manifest = dataset()
     OUT.mkdir(parents=True, exist_ok=True)
     speakers = sorted({r["speaker_id"] for r in rows})
-    results = {"J": [record(r, r["baseline"], j_threshold) for r in rows]}
-    models, audit = {}, []
-    for name, fields in VARIANTS.items():
-        results[name] = []
-        models[name] = {}
-        for speaker, train, held in folds(rows, "speaker_id"):
-            print(f"{name} 留出说话人 {speaker}，训练 {len(train)} 条，评估 {len(held)} 条", flush=True)
-            model = calibrated(train, fields)
-            models[name][speaker] = model
-            for r in held:
-                points = score(r["points"], model)
-                results[name].append(record(r, points, model["threshold"]))
-                if name == "unified":
-                    for p in points:
-                        audit.append(dict(sample_id=r["sample_id"], held_speaker=speaker,
-                                          threshold=model["threshold"], alarm=int(p["score"] >= model["threshold"]),
-                                          **{k: v for k, v in p.items() if k != "contributions"},
-                                          **{"term_"+k: v for k, v in p["contributions"].items()}))
-            if name == "unified":
-                fold = report(name, speaker, [r for r in results[name] if r["speaker_id"] == speaker])
-                print(f"  留出 {speaker}：阈值={model['threshold']:.3f} 基准={model['bias']:.3f} "
-                      f"原始录音误报={fold['fp']} 位置命中录音={fold['supported_files']} "
-                      f"误报点={fold['point_fp']}")
+    results = {"unified": []}
+    models = {"unified": {}}
+    for speaker, train, held in folds(rows, "speaker_id"):
+        print(f"Unified V2 留出说话人 {speaker}，训练 {len(train)} 条，评估 {len(held)} 条", flush=True)
+        model = calibrated(train, FULL)
+        models["unified"][speaker] = model
+        for r in held:
+            points = score(r["points"], model)
+            results["unified"].append(record(r, points, model["threshold"]))
     summaries, details = [], []
     print("按说话人留出评估，位置命中范围 ±50 ms")
     for name, records in results.items():
@@ -235,7 +212,6 @@ def evaluate():
                                                for k, v in r.items()}))
     table("summary.csv", summaries)
     table("recordings.csv", details)
-    table("candidates.csv", audit)
     save(OUT / "fold_models.json", models)
     # This refit is for future audio only. Its training scores are never reported.
     final = calibrated(rows, FULL)

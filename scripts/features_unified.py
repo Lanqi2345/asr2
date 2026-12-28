@@ -4,8 +4,8 @@ from math import gcd
 import numpy as np
 from scipy.signal import resample_poly
 
-from features_g4 import scan_g4
-from features_hi import RATE, backend, environment, novelty, wavlm_frames
+from unified_wave import scan_candidates
+from unified_context import RATE, backend, environment, novelty, wavlm_frames
 
 
 WAVE = ("highpass_ratio", "lpc_ratio", "jump_ratio", "multiscale_isolation",
@@ -31,13 +31,13 @@ def context(y):
 
     wave = torch.tensor(y, dtype=torch.float32)
     with torch.inference_mode():
-        out = backend("I")({"waveform": wave[None], "sample_rate": RATE})
+        out = backend("pyannote/brouhaha")({"waveform": wave[None], "sample_rate": RATE})
         frames = np.asarray(out.data)
         if frames.ndim != 2 or frames.shape[1] != 3 or len(frames) < 2:
             raise ValueError("Brouhaha 输出缺少 VAD、SNR 或 C50")
         times = np.array([out.sliding_window[i].middle for i in range(len(frames))])
         changes, valid = environment(times, frames)
-        centers, emb = wavlm_frames(wave, backend("H"))
+        centers, emb = wavlm_frames(wave, backend("microsoft/wavlm-base-plus"))
         centers -= .01  # novelty compares adjacent frame blocks at their boundary
         values = novelty(emb)
     if not np.isfinite(values).all():
@@ -62,7 +62,7 @@ def at_time(t, c50, wavlm):
 
 def extract(y, rate):
     y = prepare(y, rate)
-    candidates, _ = scan_g4(y, RATE, .1)
+    candidates = scan_candidates(y, RATE, .1)
     if not candidates:
         return []
     c50, wavlm = context(y)
@@ -70,8 +70,6 @@ def extract(y, rate):
     result = []
     for p in candidates:
         i, t = p["sample"], p["time_s"]
-        # Evaluate G5's concentration at every G4 boundary, even when G5's
-        # independent proposal search suppressed it or selected another peak.
         energy = np.diff(y[i-span:i+span], n=8)**2
         fraction = float(energy[span-8:span].sum() / (energy.sum() + 1e-12))
         db, change = at_time(t, c50, wavlm)

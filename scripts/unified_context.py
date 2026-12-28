@@ -1,22 +1,18 @@
-"""Independent region detectors. No annotations, filenames or transcripts."""
+"""Frozen speech and environment encoders for Unified V2."""
 from functools import lru_cache
-from math import gcd
 import os
 
 import numpy as np
-from scipy.signal import find_peaks, resample_poly
 
 RATE = 16000
-MODELS = {"H": "microsoft/wavlm-base-plus", "I": "pyannote/brouhaha"}
-DEFAULTS = {"H": (.55, .5), "I": (.55, .8)}
 
 
 @lru_cache(maxsize=2)
 def backend(scheme):
     import torch
-    if scheme == "H":
+    if scheme == "microsoft/wavlm-base-plus":
         from transformers import WavLMModel
-        return WavLMModel.from_pretrained(MODELS[scheme]).eval()
+        return WavLMModel.from_pretrained(scheme).eval()
     from pyannote.audio import Inference, Model
     from pyannote.audio.core.model import Introspection
     from pyannote.audio.core.task import Problem, Resolution, Specifications
@@ -31,7 +27,7 @@ def backend(scheme):
         [TorchVersion, Introspection, Specifications, Problem, Resolution]
     ):
         model = Model.from_pretrained(
-            MODELS[scheme], use_auth_token=token, map_location=torch.device("cpu")
+            scheme, use_auth_token=token, map_location=torch.device("cpu")
         )
     if model is None:
         raise ValueError("Brouhaha 加载失败，请确认模型访问权限。")
@@ -93,46 +89,3 @@ def environment(times, frames):
             support[i] += 1
     changes /= np.maximum(support[:, None], 1)
     return changes, support > 0
-
-
-def analyze(y, rate, scheme, merge_s):
-    import torch
-    if len(y) < rate * 2 or not np.isfinite(y).all() or np.std(y) < 1e-7:
-        raise ValueError("请使用至少 2 秒且包含有效声音的录音。")
-    div = gcd(rate, RATE)
-    x = y if rate == RATE else resample_poly(y, RATE//div, rate//div)
-    wave = torch.tensor(x, dtype=torch.float32)
-    model = backend(scheme)
-    with torch.inference_mode():
-        if scheme == "H":
-            times, emb = wavlm_frames(wave, model)
-            times -= .01
-            raw = novelty(emb)
-            valid = np.arange(len(raw)) >= 10
-            valid[len(raw)-9:] = False
-            evidence = {"novelty": raw}
-            floor, radius = .015, .25
-        else:
-            out = model({"waveform": wave[None], "sample_rate": RATE})
-            frames = np.asarray(out.data)
-            if frames.ndim != 2 or frames.shape[1] != 3 or len(frames) < 2:
-                raise ValueError("Brouhaha 未返回 VAD、SNR、C50 三列数据。")
-            times = np.array([out.sliding_window[i].middle for i in range(len(frames))])
-            change, valid = environment(times, frames)
-            raw = np.hypot(change[:, 0], change[:, 1])
-            evidence = {"snr_change_db": change[:, 0], "c50_change_db": change[:, 1]}
-            floor, radius = 1., .5
-    if not valid.any() or not np.isfinite(raw).all():
-        raise ValueError("有效声学上下文不足，无法判断。请换用包含更多连续语音的录音。")
-    mid = np.median(raw[valid])
-    spread = max(floor, 1.4826 * np.median(abs(raw[valid] - mid)))
-    z = np.maximum((raw-mid)/spread, 0)
-    score = np.where(valid, z/(z+3), 0.)
-    peaks = find_peaks(score, height=1e-8, distance=max(1, int(np.ceil(merge_s/np.median(np.diff(times))))))[0]
-    candidates = []
-    for i in peaks:
-        t = float(times[i])
-        candidates.append(dict(time_s=t, sample=round(t*RATE), score=float(score[i]),
-                               review_region_s=[max(0., t-radius), min(len(y)/rate, t+radius)],
-                               **{k: float(v[i]) for k, v in evidence.items()}))
-    return candidates, dict(time_s=times.tolist(), score=score.tolist(), valid=valid.tolist())

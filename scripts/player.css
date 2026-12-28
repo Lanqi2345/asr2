@@ -1,0 +1,28 @@
+*{box-sizing:border-box}
+.deck{font:14px/1.5 Inter,"Microsoft YaHei UI","PingFang SC",sans-serif;color:#183b3a;font-variant-numeric:tabular-nums}
+.wave{position:relative;overflow:hidden;background:#0d3036;border-radius:14px;color:#c5dfdd}
+canvas{display:block;width:100%;height:164px;cursor:crosshair;touch-action:pan-y}
+.cursor{position:absolute;pointer-events:none;top:0;bottom:29px;width:2px;background:white;box-shadow:0 0 7px #0005}
+.transport,.strip,.detail,.buttons{display:flex;align-items:center;gap:12px}
+.transport{padding:15px 0 2px}
+button,select{font:inherit;border:1px solid #d7e4e0;border-radius:9px;cursor:pointer;color:#23453f;background:#fff;padding:7px 13px;white-space:nowrap}
+button:hover,select:hover{background:#eef7f5}
+button:focus-visible,canvas:focus-visible,select:focus-visible{outline:3px solid #58c8ae;outline-offset:-3px}
+.play{width:40px;height:40px;padding:0;background:#08685e;color:white;border:0;border-radius:50%;display:grid;place-items:center}
+.play:hover,.listen:hover{background:#094e46}
+.clock{font-size:14px;color:#637876}
+.clock b{font-weight:650;color:#143b39}
+select{margin-left:auto}
+.review{margin-top:16px;border-top:1px solid #e0e9e5;padding-top:16px}
+.strip{gap:16px}
+.buttons{padding:4px 1px;overflow-x:auto;gap:7px;flex:1}
+.strip strong{white-space:nowrap;font-weight:650}
+.buttons button[aria-pressed=true]{background:#fff0e5;border-color:#edb58e;color:#9c420f}
+.detail{border-radius:12px;background:#f4f8f7;padding:14px 16px;margin-top:11px;flex-wrap:wrap}
+.detail div{flex:1;min-width:170px}
+.detail b{display:block;font-size:17px}
+.detail small{display:block;font-size:13px;margin-top:4px;color:#58706d}
+.listen{background:#08685e;color:white;border:0;padding:10px 14px}
+.zoom{height:80px;background:#f4f8f7;border-radius:8px;flex:1 1 200px;min-width:130px;max-width:340px}
+.error{color:#af4227}
+@media(max-width:620px){canvas{height:132px}.transport{gap:7px}.clock{font-size:12px}.strip{display:block}.zoom{order:3;max-width:none;flex-basis:100%}.detail{padding:12px}.buttons{margin-top:5px}select{padding:6px}}

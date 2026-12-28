@@ -51,22 +51,11 @@ def summarize(records):
                                                      sum(r["duration_s"] for r in negatives) / 60)}
 
 
-def evaluate(rows, features, scores, threshold, merge_s, tolerance):
-    import json
-    records = []
-    for row in rows:
-        sid = row["sample_id"]
-        truth = json.loads(row["splice_times"])
-        predicted = detect(features[sid]["times"], scores[sid], threshold, merge_s)
-        records.append({"sample_id": sid, "sample_type": row["sample_type"],
-                        "method": row["method"], "natural_event": row["natural_event"],
-                        "duration_s": features[sid]["duration_s"], "truth_times": truth,
-                        "predicted_times": predicted, "matches": match_points(truth, predicted, tolerance)})
-    groups = {"overall": records}
-    for kind in ("normal", "natural_events", "spliced"):
-        groups[kind] = [r for r in records if r["sample_type"] == kind]
-    for method in ("M1", "M2", "M3", "M4", "M5"):
-        groups[method] = [r for r in records if r["method"] == method]
-    for event in sorted({r["natural_event"] for r in records if r["natural_event"]}):
-        groups["event:" + event] = [r for r in records if r["natural_event"] == event]
-    return {"metrics": {key: summarize(value) for key, value in groups.items()}, "records": records}
+def file_scores(labels, alarms):
+    tp = int(np.sum(labels & alarms))
+    fp = int(np.sum(~labels & alarms))
+    fn = int(np.sum(labels & ~alarms))
+    tn = int(np.sum(~labels & ~alarms))
+    return dict(tp=tp, fp=fp, fn=fn, tn=tn, accuracy=(tp+tn)/len(labels),
+                recall=tp/max(1, tp+fn), precision=tp/max(1, tp+fp),
+                f1=2*tp/max(1, 2*tp+fp+fn), fpr=fp/max(1, fp+tn))

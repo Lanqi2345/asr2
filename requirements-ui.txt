@@ -1,4 +1,16 @@
--r requirements-detection.txt
-streamlit>=1.51,<2
-plotly>=5.24,<7
-pandas>=2.1,<4
+streamlit>=1.65,<2
+numpy>=1.26,<2
+scipy>=1.11,<2
+scikit-learn>=1.4,<2
+soundfile>=0.12,<1
+torch==2.6.0
+torchaudio==2.6.0
+transformers==4.49.0
+huggingface-hub>=0.34,<1
+pyannote.audio==3.3.0
+speechbrain==0.5.16
+pyannote.core<6
+pyannote.metrics<4
+pyannote.database<6
+pyannote.pipeline<4
+https://github.com/marianne-m/brouhaha-vad/archive/main.zip

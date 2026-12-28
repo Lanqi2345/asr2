@@ -10,7 +10,7 @@ from sklearn.metrics import roc_auc_score
 
 from detection_metrics import detect, match_points
 from features_wbd import analyze, load_model
-from run_g import ROOT, read_audio, read_split, write_json
+from audio_io import ROOT, read_audio, read_split, write_json
 
 
 def metrics(labels, scores, threshold):
