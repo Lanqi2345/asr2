@@ -87,16 +87,16 @@ def dataset():
     return rows, frozen["settings"]["J"]["threshold"], manifest
 
 
-def fit(rows, fields):
+def fit(rows, fields, *, positive_s=.002):
     points, labels = [], []
     for r in rows:
         for p in r["points"]:
             distance = min((abs(p["time_s"] - t) for t in r["truth"]), default=np.inf)
             # Do not teach a random peak tens of milliseconds away as a splice.
-            if .002 < distance <= TOL:
+            if positive_s < distance <= TOL:
                 continue
             points.append(p)
-            labels.append(int(distance <= .002))
+            labels.append(int(distance <= positive_s))
     if len(set(labels)) < 2:
         raise ValueError("训练分组缺少正例或负例，不能拟合")
     x = matrix(points, fields)

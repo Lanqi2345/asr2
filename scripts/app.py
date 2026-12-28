@@ -4,6 +4,8 @@ import hashlib
 from html import escape
 import io
 from importlib.util import find_spec
+from inspect import signature
+from time import monotonic
 import json
 from pathlib import Path
 import subprocess
@@ -19,7 +21,8 @@ from features_hi import MODELS
 from run_g import ROOT, read_audio
 from ui_charts import ranking, spectrum, timeline, waveform
 from ui_detectors import (NAMES, G_SCANS, UNIFIED, assets, fingerprint, native_settings,
-                          run_selected, unified_model)
+                          unified_model)
+from ui_jobs import DetectionJob
 
 
 RESULTS = ROOT / "results"
@@ -67,6 +70,22 @@ div.stButton button[kind="primary"]:hover {background:#006259}
 .st-key-main_controls [data-testid="stFileUploaderDropzoneInstructions"] small {display:none}
 .st-key-main_controls [data-testid="stFileUploaderDropzoneInstructions"] span {font-size:.82rem}
 .st-key-main_overview [data-testid="stVerticalBlock"] {gap:.7rem}
+.st-key-review_times [role="radiogroup"] {gap:6px;flex-wrap:wrap}
+.st-key-review_times [role="radiogroup"] label {
+  position:relative;margin:0;padding:5px 11px;border:1px solid #91a4bb55;
+  border-radius:8px;font-variant-numeric:tabular-nums;cursor:pointer}
+.st-key-review_times [role="radiogroup"] label p {font-size:14px}
+.st-key-review_times [role="radiogroup"] label>div:first-child,
+:is(.st-key-review_modes,.st-key-review_modes_chart) [role="radiogroup"] label>div:first-child {
+  position:absolute;opacity:0;width:1px}
+.st-key-review_times label:has(input:checked) {background:#00867d14;border-color:#00867d88;font-weight:600}
+.st-key-review_times label:hover {border-color:#00867d}
+:is(.st-key-review_modes,.st-key-review_modes_chart) [role="radiogroup"] {gap:16px;min-height:38px}
+:is(.st-key-review_modes,.st-key-review_modes_chart) [role="radiogroup"] label {
+  position:relative;margin:0;padding:5px 0;opacity:.68;border-bottom:2px solid transparent}
+:is(.st-key-review_modes,.st-key-review_modes_chart) label:has(input:checked) {opacity:1;border-bottom-color:#00867d}
+:is(.st-key-review_modes,.st-key-review_modes_chart) label:focus-within,.st-key-review_times label:focus-within {
+  outline:2px solid #55afa7;outline-offset:2px}
 .main-status {display:flex;align-items:center;gap:16px;padding:14px 18px;background:#14877710;
               border:1px solid #13897542;border-radius:12px;margin-bottom:3px}
 .main-status.flag {background:#e3891610;border-color:#d2782240}
@@ -98,6 +117,26 @@ def wav_bytes(y, rate):
     return buf.getvalue()
 
 
+def clip_bytes(state, start, end):
+    clips = state.setdefault("clips", {})
+    key = (start, end)
+    if key not in clips:
+        if len(clips) >= 6:
+            clips.pop(next(iter(clips)))
+        clips[key] = wav_bytes(state["y"][start:end], state["rate"])
+    return clips[key]
+
+
+LAZY_PANELS = "on_change" in signature(st.expander).parameters
+
+
+def details(label, key):
+    if not LAZY_PANELS:
+        return st.expander(label)
+    panel = st.expander(label, key=key, on_change="rerun")
+    return panel if panel.open else None
+
+
 def chart(fig, key):
     st.plotly_chart(fig, key=key, width="stretch", config=PLOT)
 
@@ -107,20 +146,47 @@ def metrics(items):
         col.metric(label, value)
 
 
+@st.cache_data(max_entries=2, show_spinner=False)
+def example_rows(version):
+    with TEST.open(encoding="utf-8-sig", newline="") as f:
+        return {r["sample_id"]: r for r in csv.DictReader(f)}
+
+
 def split_rows():
     if not TEST.is_file():
         return {}
-    with TEST.open(encoding="utf-8-sig", newline="") as f:
-        return {r["sample_id"]: r for r in csv.DictReader(f)}
+    return example_rows(TEST.stat().st_mtime_ns)
+
+
+def discard_recording():
+    previous = st.session_state.pop("recording", None)
+    if previous and "job" in previous:
+        previous["job"].cancel()
+
+
+@st.fragment(run_every=1.0)
+def monitor(key):
+    state = st.session_state.get("recording")
+    if not state or state["key"] != key or "job" not in state:
+        return
+    job = state["job"]
+    if job.future.done():
+        job.finish(state["runs"], state["errors"])
+        del state["job"]
+        st.rerun()
+    completed, message = job.progress
+    elapsed = int(monotonic() - job.started)
+    st.progress(completed / len(job.schemes), text=f"{message} · 已等待 {elapsed} 秒")
 
 
 def remember_upload():
     upload = st.session_state.get("audio_upload")
     if upload is None:
         st.session_state.pop("saved_upload", None)
-        st.session_state.pop("recording", None)
+        discard_recording()
     else:
-        st.session_state.saved_upload = (upload.name, upload.getvalue())
+        data = upload.getvalue()
+        st.session_state.saved_upload = (upload.name, data, hashlib.sha256(data).hexdigest())
 
 
 def source(compact=False):
@@ -139,12 +205,15 @@ def source(compact=False):
             st.caption("已保留上次上传的录音，可重新上传替换。")
             if st.button("移除已保留的录音"):
                 del st.session_state.saved_upload
-                st.session_state.pop("recording", None)
+                discard_recording()
                 st.rerun()
         elif "saved_upload" not in st.session_state:
             remember_upload()
-        name, data = st.session_state.saved_upload
-        return name, data, None
+        saved = st.session_state.saved_upload
+        if len(saved) == 2:  # Session opened before digest caching.
+            saved = (*saved, hashlib.sha256(saved[1]).hexdigest())
+            st.session_state.saved_upload = saved
+        return saved[0], saved[1], None, saved[2]
     labels = {"normal": "正常", "natural_events": "自然突变", "spliced": "人工剪接"}
     ids = sorted(rows, key=lambda sid: (sid != "1-2-M1", sid))
     sid = field.selectbox("从测试集选择录音", ids, key="example_id", label_visibility="collapsed",
@@ -154,7 +223,14 @@ def source(compact=False):
     if not path.is_relative_to(ROOT) or not path.is_file():
         st.error("示例录音路径无效，请切换到上传音频。")
         st.stop()
-    return path.name, path.read_bytes(), row
+    stat = path.stat()
+    version = (str(path), stat.st_mtime_ns, stat.st_size)
+    state = st.session_state.get("recording", {})
+    if state.get("example_version") == version:
+        return path.name, None, row, state["key"]
+    data = path.read_bytes()
+    row = dict(row, example_version=version)
+    return path.name, data, row, hashlib.sha256(data).hexdigest()
 
 
 def reasons(point):
@@ -191,22 +267,20 @@ def evidence(p, threshold, bias, main=False):
         st.caption(f"得分 {p['score']:.3f}　·　阈值 {threshold:.3f}　·　差值 {p['score']-threshold:+.3f}")
     if p["c50_change_db"] is None:
         st.caption("此处的有效语音上下文不足，C50 缺失，未参与评分。")
-    with st.expander("查看 9 项特征的原始值与评分贡献"):
-        if main:
-            st.caption(f"得分 {p['score']:.3f}　·　阈值 {threshold:.3f}　·　差值 {p['score']-threshold:+.3f}")
-        rows = [{"声学特征": LABELS[k], "原始值": "缺失" if p[k] is None else f"{p[k]:.4f}",
-                 "评分贡献": f"{v:+.4f}", "影响": "未参与" if p[k] is None else
-                 "提高" if v > 0 else "降低" if v < 0 else "中性"}
-                for k, v in sorted(terms.items(), key=lambda kv: -abs(kv[1]))]
-        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-        st.caption(f"模型基准分 {bias:.4f} 加上各项贡献得到最终得分。贡献反映模型判断，不能证明编辑原因。")
+    panel = details("查看 9 项特征的原始值与评分贡献", "evidence_details")
+    if panel is not None:
+        with panel:
+            if main:
+                st.caption(f"得分 {p['score']:.3f}　·　阈值 {threshold:.3f}　·　差值 {p['score']-threshold:+.3f}")
+            rows = [{"声学特征": LABELS[k], "原始值": "缺失" if p[k] is None else f"{p[k]:.4f}",
+                     "评分贡献": f"{v:+.4f}", "影响": "未参与" if p[k] is None else
+                     "提高" if v > 0 else "降低" if v < 0 else "中性"}
+                    for k, v in sorted(terms.items(), key=lambda kv: -abs(kv[1]))]
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+            st.caption(f"模型基准分 {bias:.4f} 加上各项贡献得到最终得分。贡献反映模型判断，不能证明编辑原因。")
 
 
-def select_alarm(run_key, t, show_truth):
-    st.session_state["point_" + run_key] = t
-    st.session_state["scope_" + run_key] = "报警与标注" if show_truth else "报警点"
-
-
+@st.fragment
 def main_overview(y, rate, result, raw, focus, truth, show, counts, run_key, manual):
     hits = result["peaks"]
     threshold = result["threshold"]
@@ -246,15 +320,6 @@ def main_overview(y, rate, result, raw, focus, truth, show, counts, run_key, man
             highest = max((p["score"] for p in raw["candidates"]), default=None)
             top = f"{highest:.4f}" if highest is not None else "—"
             st.caption(f"最高分 {top} · 阈值 {threshold:.4f} · 灰点低于阈值，得分不代表概率。")
-    if hits:
-        # Limit the number of widgets for long recordings. All times remain selectable below.
-        slots = st.columns([1.1, 1, 1, 1, 1], vertical_alignment="center")
-        slots[0].markdown("**定位复听**")
-        for number, (slot, t) in enumerate(zip(slots[1:], times), 1):
-            slot.button(f"{number:02d}　{t:.3f} 秒", width="stretch", key=f"cue_{run_key}_{number}",
-                        on_click=select_alarm, args=(run_key, t, bool(truth)))
-        if total > 4:
-            st.caption(f"前 4 处可快速定位。下方复核区可选择全部 {total} 处。")
 
 
 @st.fragment
@@ -275,8 +340,9 @@ def review(state, hits, truth, run_key, raw, threshold):
         if candidates:
             modes.append("全部候选")
         modes.append("自由试听")
-        mode = st.radio("复核范围", modes, horizontal=True, key="scope_" + run_key,
-                        label_visibility="collapsed") if len(modes) > 1 else modes[0]
+        mode_bar = st.container(key="review_modes") if main else st
+        mode = mode_bar.radio("复核范围", modes, horizontal=True, key="scope_" + run_key,
+                              label_visibility="collapsed") if len(modes) > 1 else modes[0]
         choices = sorted((set(lookup) if mode == "全部候选" else predicted).union(truth))
         def label(t):
             kind = "报警点" if t in predicted else "候选点"
@@ -293,25 +359,34 @@ def review(state, hits, truth, run_key, raw, threshold):
                              max(hits or candidates, key=lambda p: p["score"], default=None))
                 st.session_state[widget_key] = (preferred["time_s"] if preferred and
                                                 preferred["time_s"] in choices else choices[0])
-            point = st.selectbox("复核位置", choices, format_func=label, key=widget_key,
-                                 label_visibility="collapsed")
+            if main and mode == "报警点" and 1 <= len(choices) <= 4:
+                with st.container(key="review_times"):
+                    point = st.radio("复听位置", choices, horizontal=True, key=widget_key,
+                                     format_func=lambda t: f"{numbers[t]:02d} · {t:.3f} 秒",
+                                     label_visibility="collapsed")
+            else:
+                point = st.selectbox("复核位置", choices, format_func=label, key=widget_key,
+                                     label_visibility="collapsed")
             if point not in predicted and point not in truth:
                 st.caption("此候选未达到阈值，仅供复听。")
         seconds = st.select_slider("两侧试听范围（秒）", [.25, .5, 1., 2., 3.], value=1.,
                                    key="seconds_" + run_key)
         index = min(len(y)-1, max(1, round(point * rate)))
         start, end = max(0, index - round(seconds * rate)), min(len(y), index + round(seconds * rate))
-        st.audio(wav_bytes(y[start:end], rate), format="audio/wav")
+        st.audio(clip_bytes(state, start, end), format="audio/wav")
         st.caption(f"{start/rate:.3f} – {end/rate:.3f} 秒 · 原音频采样点 {index:,}")
-        with st.expander("分开试听两侧"):
-            st.caption("前段")
-            st.audio(wav_bytes(y[start:index], rate), format="audio/wav")
-            st.caption("后段")
-            st.audio(wav_bytes(y[index:end], rate), format="audio/wav")
+        panel = details("分开试听两侧", "sides_" + run_key)
+        if panel is not None:
+            with panel:
+                st.caption("前段")
+                st.audio(clip_bytes(state, start, index), format="audio/wav")
+                st.caption("后段")
+                st.audio(clip_bytes(state, index, end), format="audio/wav")
     with right:
         views, scale = st.columns([2, 1])
-        view = views.radio("局部视图", ["接缝波形", "局部频谱"], horizontal=True,
-                           key="detail_view_" + run_key, label_visibility="collapsed")
+        view_bar = views.container(key="review_modes_chart") if main else views
+        view = view_bar.radio("局部视图", ["接缝波形", "局部频谱"], horizontal=True,
+                              key="detail_view_" + run_key, label_visibility="collapsed")
         if view == "接缝波形":
             width_ms = scale.selectbox("波形两侧范围", [2, 5, 10, 25, 50, 100], index=2,
                                        format_func=lambda v: f"± {v} ms", key="width_" + run_key,
@@ -331,14 +406,16 @@ def review(state, hits, truth, run_key, raw, threshold):
             if selected:
                 st.session_state[widget_key] = hits[selected[0]]["time_s"]
                 st.session_state["scope_" + run_key] = modes[0]
-        with st.expander(f"全部报警位置 · {len(hits)} 处"):
-            st.caption("选中一行切换复听位置。采样编号以分析采样率计算。")
-            entries = [{"位置（秒）": p["time_s"], "分析采样点": p.get("sample"),
-                        "得分": round(p["score"], 4), "高出阈值": round(p["score"]-threshold, 4),
-                        **({"主要正向贡献": reasons(p) or "—"} if "contributions" in p else {})}
-                       for p in hits]
-            st.dataframe(pd.DataFrame(entries), key=table_key, on_select=jump, selection_mode="single-row",
-                         hide_index=True, width="stretch", height=min(245, 40+36*len(entries)))
+        panel = details(f"全部报警位置 · {len(hits)} 处", "alerts_" + run_key)
+        if panel is not None:
+            with panel:
+                st.caption("选中一行切换复听位置。采样编号以分析采样率计算。")
+                entries = [{"位置（秒）": p["time_s"], "分析采样点": p.get("sample"),
+                            "得分": round(p["score"], 4), "高出阈值": round(p["score"]-threshold, 4),
+                            **({"主要正向贡献": reasons(p) or "—"} if "contributions" in p else {})}
+                           for p in hits]
+                st.dataframe(pd.DataFrame(entries), key=table_key, on_select=jump, selection_mode="single-row",
+                             hide_index=True, width="stretch", height=min(245, 40+36*len(entries)))
     if point in lookup:
         p = lookup[point]
         if "contributions" in p:
@@ -448,25 +525,29 @@ def display_results(state, selected, truth, show, compare, overview):
     with st.container(border=True):
         review(state, result["peaks"], truth, run_key, raw, threshold)
     if not compare and focus == UNIFIED:
-        with st.expander("环境变化提示 · 候选位置的 C50"):
-            st.caption(f"C50 有效候选 {raw['c50_available_count']} / {len(raw['candidates'])}。"
-                       "按变化量降序排列，缺失项已略过。环境变化仅供复核。")
-            contexts = [{"时间（秒）": p["time_s"], "C50 变化 (dB)": p["c50_change_db"],
-                         "达到检测阈值": "是" if p["score"] >= threshold else "否"}
-                        for p in raw["candidates"] if p["c50_change_db"] is not None]
-            if contexts:
-                st.dataframe(pd.DataFrame(contexts).sort_values("C50 变化 (dB)", ascending=False),
-                             hide_index=True, width="stretch")
-            else:
-                st.caption("当前没有可用的 C50 估计。")
+        panel = details("环境变化提示 · 候选位置的 C50", "c50_" + run_key)
+        if panel is not None:
+            with panel:
+                st.caption(f"C50 有效候选 {raw['c50_available_count']} / {len(raw['candidates'])}。"
+                           "按变化量降序排列，缺失项已略过。环境变化仅供复核。")
+                contexts = [{"时间（秒）": p["time_s"], "C50 变化 (dB)": p["c50_change_db"],
+                             "达到检测阈值": "是" if p["score"] >= threshold else "否"}
+                            for p in raw["candidates"] if p["c50_change_db"] is not None]
+                if contexts:
+                    st.dataframe(pd.DataFrame(contexts).sort_values("C50 变化 (dB)", ascending=False),
+                                 hide_index=True, width="stretch")
+                else:
+                    st.caption("当前没有可用的 C50 估计。")
     elif not compare and focus == "G4":
         hints = raw["environment_hints"]
-        with st.expander(f"环境变化提示 · {len(hints)} 处"):
-            st.caption("环境变化可能来自背景噪声或自然声响，不计入剪接点。")
-            if hints:
-                st.dataframe(pd.DataFrame(hints).rename(columns=dict(
-                    time_s="时间（秒）", sample="采样点", score="变化分数", window_ms="窗口（毫秒）")),
-                    hide_index=True, width="stretch")
+        panel = details(f"环境变化提示 · {len(hints)} 处", "environment_" + run_key)
+        if panel is not None:
+            with panel:
+                st.caption("环境变化可能来自背景噪声或自然声响，不计入剪接点。")
+                if hints:
+                    st.dataframe(pd.DataFrame(hints).rename(columns=dict(
+                        time_s="时间（秒）", sample="采样点", score="变化分数", window_ms="窗口（毫秒）")),
+                        hide_index=True, width="stretch")
 
 
 def detector(compare=False):
@@ -496,8 +577,7 @@ def detector(compare=False):
                                 '<p>上传后可查看整段波形、试听音频，并检查可疑剪接位置。</p>'
                                 '<p>Unified V2 需要至少 2 秒有效音频。</p></div>', unsafe_allow_html=True)
             return
-        name, data, row = selection
-        key = hashlib.sha256(data).hexdigest()
+        name, data, row, key = selection
         model, problem = None, ""
         try:
             needed = ("torch", "transformers", "pyannote", "brouhaha", "sklearn")
@@ -505,7 +585,11 @@ def detector(compare=False):
             if absent:
                 problem = "缺少 " + "、".join(absent) + "，请切换到 asr2-hi 环境。"
             else:
-                model, digest = unified_model()
+                version = fingerprint(UNIFIED)
+                if st.session_state.get("model_version") != version:
+                    st.session_state.model_info = unified_model()
+                    st.session_state.model_version = version
+                model, digest = st.session_state.model_info
         except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
             problem = str(exc)
         if problem:
@@ -599,6 +683,7 @@ def detector(compare=False):
             if len(y) < rate / 2 or not 8000 <= rate <= 192000 or not np.isfinite(y).all():
                 st.error("请使用至少 0.5 秒、采样率为 8–192 kHz 的有效录音。")
                 return
+            discard_recording()
             state = dict(key=key, y=y, rate=rate, channel=channel, wav=wav_bytes(y, rate))
             st.session_state.recording = state
         y, rate = state["y"], state["rate"]
@@ -610,8 +695,12 @@ def detector(compare=False):
             metadata, player = st.columns([1.1, 1], vertical_alignment="center")
             metadata.markdown(header, unsafe_allow_html=True)
         if row is not None:
-            pcm = np.rint(y * 32768).astype("<i2").tobytes()
-            if rate != 16000 or hashlib.sha256(pcm).hexdigest() != row["pcm_sha256"]:
+            if "example_version" in row:
+                state["example_version"] = row["example_version"]
+            if "pcm_hash" not in state:
+                pcm = np.rint(y * 32768).astype("<i2").tobytes()
+                state["pcm_hash"] = hashlib.sha256(pcm).hexdigest()
+            if rate != 16000 or state["pcm_hash"] != row["pcm_sha256"]:
                 st.warning("示例音频与测试清单不一致，已关闭真实位置对照。")
                 show = False
         if compare:
@@ -635,21 +724,17 @@ def detector(compare=False):
                 single_overrides.pop(primary, None)
             if go:
                 state["single_requested"] = primary
+        if "job" in state and state["job"].future.done():
+            state.pop("job").finish(runs, errors)
         pending = [s for s in selected if s not in runs]
-        if pending and go:
-            progress = st.progress(0., text="正在检测 " + pending[0] + "…")
-            def status(scheme, message):
-                progress.progress(pending.index(scheme) / len(pending), text=f"{scheme} · {message}…")
-                print(f"[{scheme}] {message}", flush=True)
-            for n, (s, result, error) in enumerate(run_selected(y, rate, pending, runs, status=status), 1):
-                if result is None:
-                    errors[s] = error
-                else:
-                    errors.pop(s, None)
-                    runs[s] = dict(result, version=fingerprint(s))
-                    print(f"[{s}] 检测完成，候选数 {len(result['candidates'])}", flush=True)
-                progress.progress(n / len(pending), text="正在检测 " + pending[n] if n < len(pending) else "检测完成")
-            progress.empty()
+        if pending and go and "job" not in state:
+            for s in pending:
+                errors.pop(s, None)
+            state["job"] = DetectionJob(y, rate, pending, runs)
+        if "job" in state:
+            if go and set(pending).difference(state["job"].schemes):
+                st.caption("已有检测在后台执行，完成后可再检测新选择的方案。")
+            monitor(key)
         ready = [s for s in selected if s in runs]
         for s in selected:
             if s in errors:
@@ -657,20 +742,21 @@ def detector(compare=False):
                 if s == UNIFIED:
                     st.caption("请检查录音时长、模型缓存和 Brouhaha 授权。也可手动选择 J 或 G4。")
         waiting = [s for s in selected if s not in runs and s not in errors]
-        if waiting and compare and ready:
+        if waiting and compare and ready and "job" not in state:
             st.caption("尚未完成：" + "、".join(waiting) + "。点击检测按钮后只计算缺少的方案。")
         truth = json.loads(row["splice_times"]) if show else []
         if not ready or (not compare and state.get("single_requested") != primary):
-            if not compare:
+            if not compare and "job" not in state:
                 st.caption("录音预览　·　尚未完成检测" if errors.get(primary) else "录音预览　·　点击「开始检测」查看可疑位置")
             chart(waveform(y, rate, [], truth), "preview_" + key)
-            if compare:
+            if compare and "job" not in state:
                 st.caption("选择一种或多种方案，点击检测按钮查看结果。")
             return
     display_results(state, ready, truth, show, compare, right)
 
 
-def read_experiment(path, tolerance, reference):
+@st.cache_data(max_entries=100, show_spinner=False)
+def read_experiment(path, tolerance, reference, version):
     records = json.loads(path.read_text(encoding="utf-8-sig"))["records"]
     if not isinstance(records, list) or not records:
         raise ValueError("没有有效的测试记录")
@@ -724,7 +810,7 @@ def comparison():
             missing.append(scheme)
             continue
         try:
-            actual, summary = read_experiment(path, tol / 1000, reference)
+            actual, summary = read_experiment(path, tol / 1000, reference, path.stat().st_mtime_ns)
         except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
             st.warning(f"已跳过 {path.name} · {exc}")
             continue
@@ -811,18 +897,20 @@ def development():
     st.dataframe(table.rename(columns=columns).rename_axis("特征组合"), width="stretch")
     stats = RESULTS / "feature_analysis_v1/feature_stats.csv"
     if stats.is_file():
-        with st.expander("特征有效性 · J 候选点分析"):
-            st.caption("使用全部 54 条开发录音的旧候选缓存。AUC 反映原始特征的排序方向，"
-                       "低于 0.5 可能表示反向关系。H、I 仅统计存在邻近峰的位置。")
-            f = pd.read_csv(stats)
-            f = f[f["scope"] == "all"].copy()
-            labels = {**LABELS, "H_score": "附近 WavLM 峰值", "I_c50_change_db": "附近 C50 变化",
-                      "energy_fraction": "G5 匹配峰能量占比"}
-            f = f[f["feature"].isin(labels)]
-            f["feature"] = f["feature"].map(labels)
-            cols = {"feature": "特征", "positive_n": "近剪接点", "negative_n": "对照点",
-                    "auc_higher_is_positive": "AUC", "within_source_mean_auc": "同源平均 AUC"}
-            st.dataframe(f[list(cols)].rename(columns=cols).round(3), hide_index=True, width="stretch")
+        panel = details("特征有效性 · J 候选点分析", "feature_details")
+        if panel is not None:
+            with panel:
+                st.caption("使用全部 54 条开发录音的旧候选缓存。AUC 反映原始特征的排序方向，"
+                           "低于 0.5 可能表示反向关系。H、I 仅统计存在邻近峰的位置。")
+                f = pd.read_csv(stats)
+                f = f[f["scope"] == "all"].copy()
+                labels = {**LABELS, "H_score": "附近 WavLM 峰值", "I_c50_change_db": "附近 C50 变化",
+                          "energy_fraction": "G5 匹配峰能量占比"}
+                f = f[f["feature"].isin(labels)]
+                f["feature"] = f["feature"].map(labels)
+                cols = {"feature": "特征", "positive_n": "近剪接点", "negative_n": "对照点",
+                        "auc_higher_is_positive": "AUC", "within_source_mean_auc": "同源平均 AUC"}
+                st.dataframe(f[list(cols)].rename(columns=cols).round(3), hide_index=True, width="stretch")
 
 
 # Streamlit removes widget state when its page isn't rendered. Retain the

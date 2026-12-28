@@ -11,7 +11,7 @@ BLUE = "#4458C8"
 
 def envelope(y, rate, offset=0):
     # Preserve both extremes per bin, including very short impulses.
-    stride = max(1, int(np.ceil(len(y) / 3500)))
+    stride = max(1, int(np.ceil(len(y) / 1600)))
     start = np.arange(0, len(y), stride)
     if stride == 1:
         return (offset + start) / rate, y
@@ -95,20 +95,22 @@ def timeline(y, rate, results, truth):
 def spectrum(y, rate, offset, point=None, hits=(), truth=()):
     n = min(len(y), 2 ** int(np.ceil(np.log2(rate * .025))))
     # Bound frame count on long recordings without resampling the audio.
-    if len(y) > 1200 * (n // 4):
-        starts = np.linspace(0, len(y)-n, 1200, dtype=int)
+    limit = 800 if point is None else 480
+    if len(y) > limit * (n // 4):
+        starts = np.linspace(0, len(y)-n, limit, dtype=int)
         times = (starts + n/2) / rate
         freqs = np.fft.rfftfreq(n, 1/rate)
         window = np.hanning(n)
         frames = np.lib.stride_tricks.sliding_window_view(y, n)
-        skip = max(1, int(np.ceil(len(freqs)/350)))
+        skip = max(1, int(np.ceil(len(freqs)/260)))
         spec = np.concatenate([abs(np.fft.rfft(frames[idx] * window))[:, ::skip]
                                for idx in np.array_split(starts, 20)]).T / window.sum()
     else:
         freqs, times, spec = stft(y, fs=rate, nperseg=n, noverlap=3*n//4)
-        skip = max(1, int(np.ceil(len(freqs)/350)))
+        skip = max(1, int(np.ceil(len(freqs)/260)))
         spec = abs(spec[::skip])
-    db = 20 * np.log10(np.maximum(spec, 1e-6))
+    # Only the display raster is rounded. Keep the analysis signal untouched.
+    db = np.rint(20 * np.log10(np.maximum(spec, 1e-6))).clip(-120, 127).astype(np.int8)
     fig = go.Figure(go.Heatmap(x=times + offset / rate, y=freqs[::skip] / 1000,
                                z=db, colorscale="Magma", zmin=-100, zmax=-15,
                                colorbar=dict(title="dB"), hovertemplate="%{x:.4f} s · %{y:.2f} kHz<extra></extra>"))
