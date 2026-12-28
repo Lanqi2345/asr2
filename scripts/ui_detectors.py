@@ -6,7 +6,6 @@ import json
 import numpy as np
 
 from audio_io import ROOT
-from detection_metrics import detect as peaks
 
 UNIFIED = "Unified V2"
 WBD = "WBD"
@@ -27,7 +26,7 @@ def version(method):
     else:
         files = [ROOT / "results/unified_v2/model.json", folder / "features_unified.py",
                  folder / "unified_context.py", folder / "unified_wave.py"]
-    return tuple((p, p.stat().st_mtime_ns, p.stat().st_size) for p in files)
+    return tuple((p, info.st_mtime_ns, info.st_size) for p in files for info in (p.stat(),))
 
 
 @lru_cache(maxsize=1)
@@ -44,6 +43,7 @@ def wbd_model(files):
 
 def run(method, files, y, rate):
     if method == WBD:
+        from detection_metrics import detect as peaks
         from features_wbd import analyze
         model, threshold = wbd_model(files)
         score, curve = analyze(model, y, rate)
@@ -66,4 +66,4 @@ def run(method, files, y, rate):
         reasons = [NAMES[k] for k, value in ranked if value > 0][:3]
         points.append(dict(t=p["time_s"], note="主要依据  " + " · ".join(reasons)
                            if reasons else "综合评分达到阈值"))
-    return dict(points=points, description="波形、录音环境和语音特征综合判断")
+    return dict(points=points)

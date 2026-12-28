@@ -1,14 +1,18 @@
 [data-testid="stHeader"] {background:transparent;height:0;visibility:hidden}
 .stApp {background:#f3f6f5;color:#152f34;font-family:Inter,"Microsoft YaHei UI","PingFang SC",sans-serif}
 .stMainBlockContainer {max-width:1090px;padding:24px 38px 52px}
-.mast,.wordmark,.outcome {display:flex;align-items:center;justify-content:space-between}
-.mast {padding-bottom:17px;border-bottom:1px solid #dae4e1}
-.wordmark {font-size:20px;letter-spacing:2px;gap:12px;font-weight:750}
-.privacy {font-size:13px;color:#57716d}
+.mast,.outcome {display:flex;align-items:center;justify-content:space-between}
+.mast {padding:4px 2px 6px;gap:12px}
+.mast h1.wordmark {display:flex;align-items:center;gap:12px;margin:0;padding:0;font-size:clamp(20px,2.5vw,26px);font-weight:700;line-height:1.3;color:#183538;letter-spacing:.01em}
+.brand {color:#08685e;font-weight:750;letter-spacing:.04em}
+.sound-icon {display:flex;align-items:center;justify-content:center;gap:2px;width:38px;height:38px;border-radius:12px;background:#08685e}
+.sound-icon i {width:3px;height:8px;background:#bcf5de;border-radius:3px}
+.sound-icon i:nth-child(2) {height:17px}
+.sound-icon i:nth-child(3) {height:24px}
+.sound-icon i:nth-child(4) {height:13px}
+.privacy {font-size:13px;color:#456c62;white-space:nowrap}
 .privacy:before,.outcome strong:before {content:"";display:inline-block;width:7px;height:7px;margin-right:9px;border-radius:50%;background:#149981;vertical-align:middle}
-.intro {padding:12px 0 6px}
-.intro h1 {font-size:clamp(25px,3vw,32px);font-weight:720;letter-spacing:.01em;line-height:1.35;margin:0;padding:0}
-.intro p,.outcome p {color:#607575;font-size:14px;line-height:1.6;margin:6px 0 0}
+.outcome p {color:#607575;font-size:14px;line-height:1.6;margin:6px 0 0}
 .st-key-desk,.st-key-listening {background:white;border:1px solid #dde7e4!important;border-radius:20px!important;padding:24px!important;box-shadow:0 3px 9px #193f3612}
 .st-key-desk [data-testid="stVerticalBlock"] {gap:12px}
 .st-key-desk [data-testid="stWidgetLabel"] p {font-size:14px;font-weight:650;color:#29433f}
@@ -27,6 +31,8 @@
 @media(max-width:700px){
  .stMainBlockContainer {padding:16px 13px 32px}
  .st-key-desk,.st-key-listening {padding:16px!important;border-radius:16px!important}
- .intro {padding:2px 0}
+ .mast h1.wordmark {gap:8px}
+ .sound-icon {width:32px;height:32px;border-radius:10px}
  .outcome span {max-width:100%}
 }
+@media(max-width:380px){.mast .privacy{display:none}}
