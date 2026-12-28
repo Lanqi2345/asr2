@@ -154,11 +154,14 @@ def audit_candidates(rows, scans, threshold, output, tolerance, scheme=None):
     fields = ["sample_id", "outcome", "truth_s", "time_s", "error_ms", "score",
               "branch", "highpass_ratio", "lpc_ratio", "jump_ratio", "isolation",
               "background_change", "gain_change_db", "reliability"]
-    if scheme == "G4":
+    if scheme in ("G4", "G5"):
         fields.extend(["g3_score_before_merge", "absolute_score", "local_factor",
                        "multiscale_isolation", "active_neighbor_bins", "transient_span_ms",
                        "burst", "isolation_0.5ms", "isolation_1ms", "isolation_2ms",
                        "isolation_5ms", "isolation_10ms"])
+    if scheme == "G5":
+        fields.extend(["g4_score", "residual_score", "difference_ratio",
+                       "forward_error", "backward_error", "energy_fraction"])
     with (output / "candidate_audit.csv").open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
@@ -185,9 +188,12 @@ def audit_candidates(rows, scans, threshold, output, tolerance, scheme=None):
 
 
 def main(scheme="G"):
-    upgraded = scheme in ("G2", "G3", "G4")
+    upgraded = scheme in ("G2", "G3", "G4", "G5")
     detector = detect_g
-    if scheme == "G4":
+    if scheme == "G5":
+        from features_g5 import scan_g5, DEFAULT_THRESHOLD
+        detector = scan_g5
+    elif scheme == "G4":
         from features_g4 import scan_g4
         detector = scan_g4
     elif scheme == "G3":
@@ -196,7 +202,7 @@ def main(scheme="G"):
     elif upgraded:
         from features_g2 import detect_g2
         detector = detect_g2
-    default_threshold = {"G": 2.5, "G2": .60, "G3": .45, "G4": .45}[scheme]
+    default_threshold = DEFAULT_THRESHOLD if scheme == "G5" else {"G": 2.5, "G2": .60, "G3": .45, "G4": .45}[scheme]
     target = .05 if upgraded else TOLERANCE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=("predict", "validation", "test"))
@@ -224,12 +230,15 @@ def main(scheme="G"):
     if upgraded:
         code_hash = hashlib.sha256((code_hash + hashlib.sha256(
             Path(__file__).with_name("features_g2.py").read_bytes()).hexdigest()).encode()).hexdigest()
-    if scheme in ("G3", "G4"):
+    if scheme in ("G3", "G4", "G5"):
         code_hash = hashlib.sha256((code_hash + hashlib.sha256(
             Path(__file__).with_name("features_g3.py").read_bytes()).hexdigest()).encode()).hexdigest()
-    if scheme == "G4":
+    if scheme in ("G4", "G5"):
         code_hash = hashlib.sha256((code_hash + hashlib.sha256(
             Path(__file__).with_name("features_g4.py").read_bytes()).hexdigest()).encode()).hexdigest()
+    if scheme == "G5":
+        code_hash = hashlib.sha256((code_hash + hashlib.sha256(
+            Path(__file__).with_name("features_g5.py").read_bytes()).hexdigest()).encode()).hexdigest()
     threshold = default_threshold if args.threshold is None else args.threshold
     merge = (.10 if upgraded else .2) if args.merge_s is None else args.merge_s
     source = "manual" if args.threshold is not None else "heuristic"

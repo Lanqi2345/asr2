@@ -20,16 +20,16 @@ def envelope(y, rate, offset=0):
 
 
 def style(fig, height):
-    fig.update_layout(height=height, margin=dict(l=8, r=14, b=10, t=12),
-                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#F6F9FC",
-                      font=dict(color="#40526A", size=12), showlegend=False,
+    fig.update_layout(height=height, margin=dict(l=8, r=18, b=10, t=12),
+                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#F6F9F9",
+                      font=dict(color="#647C87", size=12), showlegend=False,
                       dragmode="zoom", hovermode="closest")
-    fig.update_xaxes(gridcolor="#DFE7F0", zeroline=False)
-    fig.update_yaxes(gridcolor="#DFE7F0", zeroline=False)
+    fig.update_xaxes(gridcolor="#E4EBEC", zeroline=False, automargin=True)
+    fig.update_yaxes(gridcolor="#E4EBEC", zeroline=False, automargin=True)
     return fig
 
 
-def waveform(y, rate, hits, truth, candidates=None, threshold=None, offset=0):
+def waveform(y, rate, hits, truth, candidates=None, threshold=None, offset=0, curve=None):
     scored = candidates is not None
     fig = make_subplots(rows=2 if scored else 1, cols=1, shared_xaxes=True,
                         row_heights=[.68, .32] if scored else [1], vertical_spacing=.05)
@@ -38,6 +38,11 @@ def waveform(y, rate, hits, truth, candidates=None, threshold=None, offset=0):
                              hovertemplate="%{x:.5f} s · %{y:.4f}<extra></extra>"), row=1, col=1)
     fig.update_yaxes(title_text="振幅", row=1, col=1)
     if scored:
+        if curve:
+            fig.add_trace(go.Scatter(x=curve["time_s"],
+                                     y=[v if ok else None for v, ok in zip(curve["score"], curve["valid"])],
+                                     mode="lines", line=dict(color=TEAL, width=1.2),
+                                     hovertemplate="%{x:.3f} s · 分数 %{y:.3f}<extra></extra>"), row=2, col=1)
         times = [p["time_s"] for p in candidates]
         scores = [p["score"] for p in candidates]
         fig.add_trace(go.Scatter(x=times, y=scores, mode="markers",
@@ -46,7 +51,9 @@ def waveform(y, rate, hits, truth, candidates=None, threshold=None, offset=0):
         fig.add_hline(y=threshold, line_color="#67778E", line_dash="dash", row=2, col=1,
                       exclude_empty_subplots=False)
         ceiling = max([1., threshold, *scores])
-        fig.update_yaxes(title_text="分数", range=[-.04 * ceiling, 1.06 * ceiling], row=2, col=1)
+        floor = min([0., threshold, *scores])
+        span = ceiling - floor
+        fig.update_yaxes(title_text="分数", range=[floor - .04*span, ceiling + .06*span], row=2, col=1)
     begin, end = offset / rate, (offset + len(y)) / rate
     for times, color, dash, width in ((truth, BLUE, "dash", 4), (hits, RED, "solid", 1.6)):
         # One trace per layer keeps long lists of markers responsive.
@@ -67,7 +74,7 @@ def timeline(y, rate, results, truth):
     tracks = {s: r["predicted_times"] for s, r in results.items()}
     if truth:
         tracks["标注"] = truth
-    height = 38 * len(tracks)
+    height = 31 * len(tracks)
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=.035,
                         row_heights=[135, height])
     x, z = envelope(y, rate)
@@ -85,15 +92,34 @@ def timeline(y, rate, results, truth):
     return style(fig, 215 + height)
 
 
-def spectrum(y, rate, offset, point):
+def spectrum(y, rate, offset, point=None, hits=(), truth=()):
     n = min(len(y), 2 ** int(np.ceil(np.log2(rate * .025))))
-    freqs, times, spec = stft(y, fs=rate, nperseg=n, noverlap=3*n//4)
-    db = 20 * np.log10(np.maximum(abs(spec), 1e-6))
-    skip = max(1, len(freqs) // 350)
+    # Bound frame count on long recordings without resampling the audio.
+    if len(y) > 1200 * (n // 4):
+        starts = np.linspace(0, len(y)-n, 1200, dtype=int)
+        times = (starts + n/2) / rate
+        freqs = np.fft.rfftfreq(n, 1/rate)
+        window = np.hanning(n)
+        frames = np.lib.stride_tricks.sliding_window_view(y, n)
+        skip = max(1, int(np.ceil(len(freqs)/350)))
+        spec = np.concatenate([abs(np.fft.rfft(frames[idx] * window))[:, ::skip]
+                               for idx in np.array_split(starts, 20)]).T / window.sum()
+    else:
+        freqs, times, spec = stft(y, fs=rate, nperseg=n, noverlap=3*n//4)
+        skip = max(1, int(np.ceil(len(freqs)/350)))
+        spec = abs(spec[::skip])
+    db = 20 * np.log10(np.maximum(spec, 1e-6))
     fig = go.Figure(go.Heatmap(x=times + offset / rate, y=freqs[::skip] / 1000,
-                               z=db[::skip], colorscale="Magma", zmin=-100, zmax=-15,
+                               z=db, colorscale="Magma", zmin=-100, zmax=-15,
                                colorbar=dict(title="dB"), hovertemplate="%{x:.4f} s · %{y:.2f} kHz<extra></extra>"))
-    fig.add_vline(x=point, line_color="cyan", line_dash="dot")
+    if point is not None:
+        fig.add_vline(x=point, line_color="cyan", line_dash="dot")
+    for stamps, color, dash in ((truth, "#95BDFF", "dash"), (hits, "#36FAE5", "solid")):
+        if stamps:
+            fig.add_trace(go.Scatter(x=[v for t in stamps for v in (t, t, None)],
+                                     y=[0, rate/2000, None]*len(stamps), mode="lines",
+                                     line=dict(color=color, dash=dash, width=1.5),
+                                     hovertemplate="%{x:.5f} s<extra></extra>"))
     fig.update_xaxes(title_text="时间（秒）")
     fig.update_yaxes(title_text="频率（kHz）")
     return style(fig, 255)
