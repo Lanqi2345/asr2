@@ -77,7 +77,7 @@ def scan(rows, worker, workers):
         if path.exists() and read(path)["sha256"] == r["sha256"] and read(path)["signature"] == CFG["signature"]:
             continue
         if model is None:
-            model,_ = wbd_model(version(WBD))
+            model = wbd_model(version(WBD))
         audio = WAV/r["file"]
         assert hashlib.sha256(audio.read_bytes()).hexdigest() == r["sha256"]
         y,rate,_ = read_audio(audio)

@@ -9,7 +9,7 @@ import numpy as np
 from sklearn.linear_model import LogisticRegression
 
 from detection_metrics import file_scores, match_points, summarize
-from features_unified import FULL, detect, extract, matrix, score, standardize
+from features_unified import FULL, extract, matrix, score, standardize
 from audio_io import ROOT, read_audio, read_split, write_json
 
 
@@ -224,31 +224,25 @@ def evaluate():
 def predict(audio, output):
     if output.exists() or output.suffix.lower() != ".json":
         raise ValueError("请用 --output 指定尚不存在的 .json 文件，避免覆盖已有结果")
-    model = read(OUT / "model.json")
-    if model["signature"] != signature() or model["fields"] != list(FULL):
-        raise ValueError("特征版本与模型不一致，请先运行 evaluate")
+    from ui_detectors import UNIFIED, run_system
     y, rate, channel = read_audio(audio)
-    result = detect(y, rate, model)
+    result = run_system(UNIFIED, y, rate)
     result.update(input_file=str(audio), original_rate=rate, channel_index=channel,
                   duration_s=len(y)/rate, analysis_rate=16000)
     output.parent.mkdir(parents=True, exist_ok=True)
     write_json(output, result)
-    print("发现可疑编辑痕迹" if result["alarm"] else "未发现达到阈值的剪接痕迹")
-    print(f"候选点 {len(result['candidates'])}，其中 C50 可用 {result['c50_available_count']}，"
-          f"判定阈值 {model['threshold']:.3f}")
-    for p in result["alarms"]:
-        reasons = [k for k, v in sorted(p["contributions"].items(), key=lambda kv: -kv[1]) if v > 0]
-        print(f"{p['time_s']:.4f} 秒，得分 {p['score']:.3f}，主要正向贡献 {', '.join(reasons[:3])}")
+    print("声学特征检测", result["risk"], "可疑位置", [p["t"] for p in result["points"]])
     print(output)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("evaluate", "predict"), nargs="?", default="evaluate")
+    parser.add_argument("stage", choices=("evaluate", "predict"), help="evaluate 复现历史九特征实验，predict 使用正式五特征模型")
     parser.add_argument("--audio", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.stage == "evaluate":
+        print("历史九特征实验，结果不会替换系统参数。")
         if args.audio or args.output:
             parser.error("--audio 和 --output 仅用于 predict")
         evaluate()

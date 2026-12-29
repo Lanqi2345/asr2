@@ -1,0 +1,2 @@
+# The WBD checkpoint signature includes the exact bytes of its inference adapter.
+scripts/features_wbd.py text eol=lf

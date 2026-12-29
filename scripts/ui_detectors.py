@@ -11,14 +11,12 @@ from audio_io import ROOT
 UNIFIED = "Unified V2"
 WBD = "WBD"
 FUSION = "Fusion V1"
-FROZEN = ROOT / "results/add_only_five_v1/frozen.json"
+FROZEN = ROOT / "scripts/detectors.json"
+CONFIG = json.loads(FROZEN.read_text(encoding="utf-8"))
 # ADD validation (400 edited, 400 genuine), recording recall >= .95 and FPR <= .05.
 # Paired with the five-feature frozen models. Never use these cuts in benchmarks.
-RISK_CUTS = {
-    UNIFIED: (-2.438347000809035, 0.6786463359916324),
-    WBD: (0.7609046027064323, 0.9355694577097893),
-    FUSION: (-0.31059177662247617, 0.7526517642779229),
-}
+RISK_CUTS = CONFIG["risk_cuts"]
+LABELS = {UNIFIED: "声学特征检测", WBD: "WBD", FUSION: "深度融合检测"}
 POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="audio-inference")
 NAMES = {
     "highpass_ratio": "高频异常", "lpc_ratio": "预测残差", "jump_ratio": "幅度跳变",
@@ -30,7 +28,7 @@ NAMES = {
 def version(method):
     folder = ROOT / "scripts"
     if method in (WBD, FUSION):
-        files = [ROOT / "results/wbd_validation_v1/settings.json", folder / "features_wbd.py"]
+        files = [folder / "features_wbd.py"]
         files.extend(sorted(p for p in (ROOT / "models/wbd").rglob("*")
                             if p.name in {"front.ckpt", "back.ckpt", "wav2vec.ckpt", "CKPT.yaml"}))
     else:
@@ -43,23 +41,26 @@ def wbd_model(files):
     import torch
     from features_wbd import load_model
 
-    settings = json.loads(files[0][0].read_text(encoding="utf-8"))
     model, signature = load_model(ROOT / "models/wbd", "cuda" if torch.cuda.is_available() else "cpu")
-    if settings["scheme"] != WBD or signature != settings["signature"]:
+    if signature != CONFIG["wbd_signature"]:
         raise ValueError("WBD 权重与校准文件不匹配，请检查 models/wbd。")
     return model
 
 
-@lru_cache(maxsize=1)
-def frozen_config(modified_ns):
-    cfg = json.loads(FROZEN.read_text(encoding="utf-8"))
-    return cfg["models"], cfg["thresholds"]
-
-
-def run_system(method, files, y, rate, cache=None):
-    """Grade the recording once. Points are ungraded review markers."""
+def run_system(method, y, rate, cache=None):
+    """Shared CLI and HTTP recording policy. Keep frame scores separate."""
+    if method not in LABELS:
+        raise ValueError("未知检测方法")
+    if method == UNIFIED and (rate < 8000 or len(y) < 2 * rate):
+        raise ValueError("声学特征检测需要至少 2 秒、采样率不低于 8 kHz 的录音。")
+    if method != UNIFIED and len(y) < .08 * rate:
+        raise ValueError(f"{LABELS[method]}需要至少 80 毫秒的录音。")
+    if not np.isfinite(y).all() or np.std(y) < 1e-7:
+        raise ValueError("录音没有可分析的有效声音。")
     low, high = RISK_CUTS[method]
-    result = run(method, files, y, rate, cache, point_cut=low)
+    if not np.isfinite([low, high]).all() or low >= high:
+        raise ValueError("风险阈值配置无效")
+    result = run(method, version(method), y, rate, cache, point_cut=low)
     chart = result["chart"]
     score = result["score"]
     if score is None:
@@ -76,9 +77,7 @@ def run_system(method, files, y, rate, cache=None):
 
 
 def run(method, files, y, rate, cache=None, *, point_cut=None):
-    if not FROZEN.is_file():
-        raise ValueError(f"缺少 ADD 冻结参数 {FROZEN}")
-    models, thresholds = frozen_config(FROZEN.stat().st_mtime_ns)
+    models, thresholds = CONFIG["models"], CONFIG["thresholds"]
     threshold = float(thresholds[method] if point_cut is None else point_cut)
     if not np.isfinite(threshold):
         raise ValueError("检测阈值无效")
@@ -101,7 +100,8 @@ def run(method, files, y, rate, cache=None, *, point_cut=None):
 
         from detection_metrics import detect as peaks
         step = .02
-        times = peaks(np.arange(len(curve)) * step, curve, threshold, .2) if score >= threshold else []
+        # A short isolated peak can warrant review even when the top-four mean is low.
+        times = peaks(np.arange(len(curve)) * step, curve, threshold, .2) if point_cut is not None or score >= threshold else []
         points = [dict(t=t, note=f"辅助定位 · 边界峰值 {curve[round(t/step)]:.6f}")
                   for t in times]
         chart = dict(kind="frames", step=step, threshold=threshold, scores=curve.tolist(),

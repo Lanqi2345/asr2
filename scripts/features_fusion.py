@@ -1,17 +1,10 @@
 """Fusion V1: frozen L3-F2 linear margins, on refined WBD peaks."""
-from math import gcd
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view as windows
-from scipy.signal import find_peaks, resample_poly
+from scipy.signal import find_peaks
 
-# Exported from fusion_ablation_v1/fits.json. Scaling is folded into weights.
-WEIGHTS = np.array([3.1949504237848285, -0.018993899971506016, 0.10946326411704534,
-                    0.6127690838314063, 0.47312531866301805, 5.238773360451813])
-BIAS = -6.383107314750414
 LABELS = ["突变孤立性", "LPC 预测残差", "高频能量集中度", "瞬态密度", "增益变化", "WBD 峰值"]
 RATE, RADIUS = 16000, 800
-# Provisional review bands in raw linear units, not probabilities.
-REVIEW, HIGH = -2., 0.
 
 
 def residual(y):
@@ -53,7 +46,7 @@ def sparse(y,idx):
     return loc,np.stack([iso,lpc[i],frac,burst,np.log1p(gain)],axis=1).astype("f")
 
 
-def candidates(y, curve, weights=WEIGHTS, bias=BIAS):
+def candidates(y, curve, weights, bias):
     peaks = find_peaks(np.r_[-np.inf, curve, -np.inf])[0]-1
     best = {}
     # Align both ends with the forward and backward 32-sample LPC grids.
@@ -81,30 +74,16 @@ def candidates(y, curve, weights=WEIGHTS, bias=BIAS):
     return sorted(best.values(), key=lambda x:x[1])
 
 
-def detect(model, y, rate):
-    from features_wbd import analyze
-    if rate != RATE:
-        d = gcd(rate,RATE)
-        y = resample_poly(y,RATE//d,rate//d)
-    _, curve = analyze(model,y,RATE)
-    return detect_from_curve(y,curve)
-
-
-def detect_from_curve(y, curve, *, classifier=None, threshold=None):
-    """Run the production fusion stages on 16 kHz audio and its WBD frames."""
+def detect_from_curve(y, curve, *, classifier, threshold):
+    """Score refined WBD peaks with an explicitly supplied classifier."""
     if len(curve) != len(y)//320 or not np.isfinite(curve).all():
         raise ValueError("WBD 评分曲线与录音不匹配")
-    # Only the historical comparison script uses the original review bands.
-    if classifier is None and threshold is None:
-        rows = candidates(y, curve)
-        cut = REVIEW
-    else:
-        weights = np.asarray(classifier["weights"], dtype=float)
-        bias = float(classifier["bias"])
-        cut = float(threshold)
-        if weights.shape != (len(LABELS),) or not np.isfinite(np.r_[weights, bias, cut]).all():
-            raise ValueError("深度融合模型参数与六项特征不匹配")
-        rows = candidates(y, curve, weights, bias)
+    weights = np.asarray(classifier["weights"], dtype=float)
+    bias = float(classifier["bias"])
+    cut = float(threshold)
+    if weights.shape != (len(LABELS),) or not np.isfinite(np.r_[weights, bias, cut]).all():
+        raise ValueError("深度融合模型参数与六项特征不匹配")
+    rows = candidates(y, curve, weights, bias)
     if not rows:
         raise ValueError("没有有效的 WBD 候选点")
     kept = {}
@@ -115,22 +94,14 @@ def detect_from_curve(y, curve, *, classifier=None, threshold=None):
         bucket = sample//gap
         if any(abs(sample-kept[k][0])<gap for k in range(bucket-1,bucket+2) if k in kept):
             continue
-        point = dict(t=sample/RATE, note=f"融合分 {score:.4f} · WBD 峰值 {curve[frame]:.4f}")
-        if classifier is None:
-            point["level"] = "高风险" if score >= HIGH else "中风险"
+        point = dict(t=sample/RATE, score=score)
         kept[bucket] = (sample, point)
     points = [p for _,p in sorted(kept.values())]
     top = max(r[0] for r in rows)
     chart = dict(kind="fusion", labels=LABELS, threshold=cut,
                  times=[r[1]/RATE for r in rows], scores=[r[0] for r in rows],
                  terms=[r[3] for r in rows], peaks=[float(curve[r[2]]) for r in rows])
-    if classifier is not None:
-        chart.update(curve=curve.tolist(), step=.02, peakFrames=[r[2] for r in rows])
-        return dict(points=points, chart=chart, score=top, evidence=[
-            ("最高融合分", f"{top:.4f}"),
-            ("精定位候选点", str(len(rows)))])
-    risk = "高风险" if top >= HIGH else "中风险" if top >= REVIEW else "低风险"
-    chart["high"] = HIGH
-    return dict(points=points, risk=risk, chart=chart, evidence=[
-        ("最高融合分", f"{top:.3f}"), ("高风险位置", str(sum(p["level"]=="高风险" for p in points))),
-        ("中风险位置", str(sum(p["level"]=="中风险" for p in points)))])
+    chart.update(curve=curve.tolist(), step=.02, peakFrames=[r[2] for r in rows])
+    return dict(points=points, chart=chart, score=top, evidence=[
+        ("最高融合分", f"{top:.4f}"),
+        ("精定位候选点", str(len(rows)))])

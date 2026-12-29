@@ -4,7 +4,13 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from audio_io import ROOT,read_split,read_audio
 from validate_wbd_dual import evaluate,summarize,csv_rows,table,CFG
-from features_fusion import detect_from_curve,HIGH,REVIEW
+from features_fusion import detect_from_curve
+
+# Historical L3-F2 ablation only. Never imported by the production detectors.
+REVIEW, HIGH = -2., 0.
+LEGACY = dict(weights=[3.1949504237848285, -0.018993899971506016, 0.10946326411704534,
+                       0.6127690838314063, 0.47312531866301805, 5.238773360451813],
+              bias=-6.383107314750414)
 from features_unified import score
 from detection_metrics import match_points
 import numpy as np
@@ -57,10 +63,10 @@ def run(args):
     pts=score(uc["points"],U)
     add("Unified",max((p["score"] for p in pts),default=None),
         [p["time_s"] for p in pts if p["score"]>=U["threshold"]])
-    result=detect_from_curve(y,curve)
+    result=detect_from_curve(y,curve,classifier=LEGACY,threshold=REVIEW)
     best=max(result["chart"]["scores"])
     for gate,label in [(REVIEW,"Fusion_review"),(HIGH,"Fusion_high")]:
-        times=[p["t"] for p in result["points"] if gate==REVIEW or p["level"]=="高风险"]
+        times=[p["t"] for p in result["points"] if p["score"]>=gate]
         assert bool(times)==(best>=gate)
         add(label,best,times)
     return records
@@ -90,15 +96,17 @@ def main():
 
 def smoke():
     import torch
-    from ui_detectors import FUSION,run as infer,version
+    from ui_detectors import WBD, wbd_model, version
+    from features_wbd import analyze
     torch.set_num_threads(2)
     args=next(a for a in inputs() if a[0]=="1-2-M1")
     y,rate,_=read_audio(args[2])
-    actual=infer(FUSION,version(FUSION),y,rate)
+    _,curve=analyze(wbd_model(version(WBD)),y,rate)
+    actual=detect_from_curve(y,curve,classifier=LEGACY,threshold=REVIEW)
     expected=run(args)[-2]
     np.testing.assert_allclose(max(actual["chart"]["scores"]),expected["score"],atol=1e-4)
     assert [p["t"] for p in actual["points"]]==expected["times"]
-    print(actual["risk"],actual["evidence"],expected["times"])
+    print(actual["evidence"],expected["times"])
 
 
 if __name__=="__main__":

@@ -18,14 +18,17 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from audio_io import ROOT, read_audio, read_split
-from ui_detectors import POOL, UNIFIED, WBD, FUSION, run_system, version
+from audio_io import ROOT, AudioLimit, read_audio
+from ui_detectors import POOL, UNIFIED, WBD, FUSION, LABELS, run_system
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
-SPLITS = ROOT / "results/splits_v1"
+ADD_AUDIO = ROOT / "data/external/add2023/extracted/Track2/test/wav"
+DEMO = json.loads(Path(__file__).with_name("demo_samples.json").read_text(encoding="utf-8"))
 FORMATS = {"wav", "mp3", "m4a", "flac", "ogg", "aac", "opus", "wma"}
 MAX_UPLOAD = 200 * 1024**2
+MAX_SECONDS = 300
+decode_slot = asyncio.Semaphore(1)
 tracks = OrderedDict()
 log = logging.getLogger("uvicorn.error")
 
@@ -40,25 +43,41 @@ async def local_request(request: Request, call_next):
 
 
 def examples():
-    if not (SPLITS / "test.csv").is_file():
-        return {}
+    # Fixed test-set selection. Only the audio is passed to the detector.
     items = {}
-    for row in read_split(SPLITS, "test"):
+    for row in DEMO["local"]:
         path = (ROOT / row["file_path"]).resolve()
-        if path.is_relative_to(ROOT) and path.is_file():
+        if path.is_relative_to(ROOT / "data") and path.is_file():
             items[row["sample_id"]] = (path, row)
+    # ADD boundaries are seconds from the test annotations, not model predictions.
+    for row in DEMO["add"]:
+        path = (ADD_AUDIO / row["file"]).resolve()
+        if path.is_relative_to(ADD_AUDIO) and path.is_file():
+            items[path.stem] = (path, row)
     return items
 
 
 @app.get("/api/examples")
 def list_examples():
-    items = examples()
-    return [{"id": key, "name": items[key][0].name}
-            for key in sorted(items, key=lambda k: (k != "1-2-M1", k))]
+    result = []
+    for key, (path, row) in examples().items():
+        if "boundaries" in row:
+            group = "ADD 2023 测试集"
+            kind = {0: "正常", 2: "单区域剪接", 4: "双区域剪接"}[len(row["boundaries"])]
+            label = f"ADD {key[-5:]} · {kind}"
+        else:
+            group = "自建测试集"
+            kind = {"M1": "中段替换", "M2": "中段插入", "M3": "中段删除", "M4": "后段拼接",
+                    "M5": "尾段拼接"}.get(row["method"], "正常")
+            if row["natural_event"]:
+                kind += " · " + row["natural_event"]
+            label = f"{key} · {kind}"
+        result.append(dict(id=key, name=path.name, group=group, label=label))
+    return result
 
 
 def decode(path, row=None):
-    y, rate, _ = read_audio(path)
+    y, rate, _ = read_audio(path, max_seconds=MAX_SECONDS)
     if not np.isfinite(y).all() or np.std(y) < 1e-7:
         raise HTTPException(422, "录音没有可分析的有效声音。")
     # Keep the original channel and rate for inference. Only preview uses PCM16.
@@ -71,7 +90,11 @@ def decode(path, row=None):
     buf = BytesIO()
     sf.write(buf, preview, 16000, format="WAV", subtype="PCM_16")
     truth = None
-    if row and rate == int(row["sample_rate"]):
+    if row and "boundaries" in row:
+        if (hashlib.sha256(path.read_bytes()).hexdigest() == row["sha256"]
+                and all(0 < t < len(y) / rate for t in row["boundaries"])):
+            truth = row["boundaries"]
+    elif row and rate == int(row["sample_rate"]):
         pcm = np.rint(y * 32768).astype("<i2").tobytes()
         if hashlib.sha256(pcm).hexdigest() == row["pcm_sha256"]:
             truth = [int(i) / rate for i in json.loads(row["splice_samples"])]
@@ -85,7 +108,8 @@ async def audio(request: Request, example: str = "", suffix: str = ""):
             item = (await asyncio.to_thread(examples)).get(example)
             if not item:
                 raise HTTPException(404, "示例不存在，请刷新页面。")
-            decoded = await asyncio.to_thread(decode, *item)
+            async with decode_slot:
+                decoded = await asyncio.to_thread(decode, *item)
         else:
             if suffix not in FORMATS:
                 raise HTTPException(415, "不支持该格式，请选择 WAV、MP3 等音频。")
@@ -100,7 +124,10 @@ async def audio(request: Request, example: str = "", suffix: str = ""):
                         handle.write(block)
                 if not size:
                     raise HTTPException(422, "音频文件为空。")
-                decoded = await asyncio.to_thread(decode, path)
+                async with decode_slot:
+                    decoded = await asyncio.to_thread(decode, path)
+    except AudioLimit as exc:
+        raise HTTPException(413, str(exc)) from exc
     except HTTPException:
         raise
     except Exception as exc:
@@ -124,15 +151,13 @@ async def detect(method: Literal["fusion", "unified", "wbd"], request: Request):
     tracks.move_to_end(key)
     y, rate, cache = tracks[key]
     scheme = {"fusion":FUSION, "wbd":WBD, "unified":UNIFIED}[method]
-    label = {FUSION: "深度融合检测", UNIFIED: "声学特征检测", WBD: "WBD"}[scheme]
-    if scheme == UNIFIED and (rate < 8000 or len(y) < 2 * rate):
-        raise HTTPException(422, f"{label}需要至少 2 秒、采样率不低于 8 kHz 的录音。")
-    if scheme in (WBD,FUSION) and len(y) < .08 * rate:
-        raise HTTPException(422, f"{label}需要至少 80 毫秒的录音。")
+    label = LABELS[scheme]
     try:
         # One inference worker keeps the model caches shared and the HTTP loop free.
         return await asyncio.get_running_loop().run_in_executor(
-            POOL, lambda: run_system(scheme, version(scheme), y, rate, cache))
+            POOL, lambda: run_system(scheme, y, rate, cache))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
         log.exception("%s inference failed", scheme)
         raise HTTPException(500, f"{label}失败，{exc}") from exc

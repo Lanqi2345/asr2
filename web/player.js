@@ -1,7 +1,7 @@
 import createEvidence from './evidence.js';
 
 // One audio element per recording. Changing methods only replaces the markers.
-export default function createPlayer(host, {bytes, truth}) {
+export default function createPlayer(host, {bytes, truth, answer}) {
   if (bytes.byteLength <= 44 || bytes.byteLength % 2 || new DataView(bytes).getUint32(0) !== 0x52494646)
     throw new Error('音频预览格式异常，请重新载入。');
   const root = document.createElement('div');
@@ -24,9 +24,9 @@ export default function createPlayer(host, {bytes, truth}) {
     <div class="review">
       <div class="strip predictions">
         <strong>定位复听</strong><div class="buttons"></div>
-        <label class="toggle"><input type="checkbox"> 显示真实位置</label>
+        <label class="toggle"><input type="checkbox"> 查看标注</label>
       </div>
-      <div class="strip reference" hidden><strong>真实位置</strong><div class="buttons"></div></div>
+      <div class="strip reference" hidden><strong></strong><div class="buttons"></div></div>
       <section class="basis" hidden></section>
       <div class="detail">
         <div><b></b><small></small></div>
@@ -68,6 +68,7 @@ export default function createPlayer(host, {bytes, truth}) {
   const reference=get('.toggle input'), centerInput=get('.center');
   const before=get('.before'), after=get('.after'), adjust=get('.adjust');
   const refs=(truth || []).map(t=>({t, reference:true}));
+  get('.reference strong').textContent=answer || '真实位置';
   get('.toggle').hidden = !Array.isArray(truth);
   adjust.onclick=()=>{
     const panel=get('.range');
@@ -143,8 +144,25 @@ export default function createPlayer(host, {bytes, truth}) {
       }
     }
   }
+  let stopTimer;
+  function cancelClip(){
+    clearTimeout(stopTimer);
+    end=null;
+  }
+  function checkClip(){
+    clearTimeout(stopTimer);
+    if(end===null || audio.paused)return;
+    const left=end-audio.currentTime;
+    if(left<=0){
+      const stop=end;
+      cancelClip();
+      audio.pause();
+      audio.currentTime=stop;
+    }else stopTimer=setTimeout(checkClip,Math.max(10,left*1000/audio.playbackRate));
+  }
+  audio.ontimeupdate=audio.onratechange=audio.onseeked=checkClip;
   function tick(){
-    if(end!==null && audio.currentTime>=end){audio.pause(); end=null;}
+    if(end!==null && audio.currentTime>=end)checkClip();
     const t=audio.currentTime;
     const label=clock(audio.ended || t>=duration ? totalSeconds : t);
     if(get('.clock b').textContent!==label)get('.clock b').textContent=label;
@@ -161,7 +179,7 @@ export default function createPlayer(host, {bytes, truth}) {
   }
   function seek(t){
     audio.currentTime=Math.max(0,Math.min(duration,t));
-    end=null;
+    cancelClip();
     cancelAnimationFrame(animation);
     tick();
   }
@@ -169,16 +187,16 @@ export default function createPlayer(host, {bytes, truth}) {
     get('.error').textContent='';
     audio.play().catch(err=>{if(err.name!=='AbortError')get('.error').textContent='无法播放，请重新选择录音。';});
   }
-  audio.onplay=()=>{icon();cancelAnimationFrame(animation);tick();};
+  audio.onplay=()=>{icon();checkClip();cancelAnimationFrame(animation);tick();};
   audio.onpause=()=>{icon();cancelAnimationFrame(animation);tick();};
   get('.play').onclick=()=>{
-    end=null;
+    cancelClip();
     if(audio.paused) play(); else audio.pause();
   };
   get('select').onchange=e=>{audio.playbackRate=Number(e.target.value);};
   main.onkeydown=e=>{
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
-      e.preventDefault();seek(audio.currentTime+(e.key==='ArrowRight'?1:-1));
+      e.preventDefault();free(audio.currentTime+(e.key==='ArrowRight'?1:-1));seek(selected.t);
     }
   };
   function bounds(){
@@ -235,7 +253,7 @@ export default function createPlayer(host, {bytes, truth}) {
   get('.here').onclick=()=>free(audio.currentTime);
   main.onclick=e=>{
     const t=e.offsetX/main.clientWidth*duration;
-    let closest=null, distance=9*duration/main.clientWidth;
+    let closest=null, distance=Math.min(.05,9*duration/main.clientWidth);
     for(const m of (reference.checked?[...marks,...refs]:marks)){
       if(Math.abs(m.t-t)<distance){closest=m;distance=Math.abs(m.t-t);}
     }
@@ -253,16 +271,21 @@ export default function createPlayer(host, {bytes, truth}) {
     marks.forEach(add);
     const best=graph.set(chart,marks);
     graph.position(audio.currentTime);
-    if(chart?.kind==='fusion' && best!=null){
+    if(chart && best!=null){
       const alarm=marks.find(m=>m.t===best);
       if(alarm)show(alarm);else free(best);
-    }else if(marks.length)show(marks[0]);else free(audio.currentTime);
+      audio.pause();
+      seek(selected.t);
+    }else{
+      if(end!==null){audio.pause();cancelClip();}
+      free(audio.currentTime);
+    }
     paint(main,0,duration,false);
   }
   zoom.onclick=e=>{const [a,b]=bounds();free(a+e.offsetX/zoom.clientWidth*(b-a));seek(selected.t);};
   get('.listen').onclick=()=>{
     const [a,b]=interval();
-    seek(a);end=b;play();
+    seek(a);end=b;play();checkClip();
   };
   icon();
   const observer=new ResizeObserver(entries=>{
@@ -277,9 +300,16 @@ export default function createPlayer(host, {bytes, truth}) {
     graph.dispose();
     observer.disconnect();cancelAnimationFrame(animation);
     audio.onpause=audio.onplay=null;
+    audio.ontimeupdate=audio.onratechange=audio.onseeked=null;
+    cancelClip();
     audio.pause();audio.removeAttribute('src');audio.load();
     URL.revokeObjectURL(url);
     root.remove();
   }
-  return {update,dispose};
+  function hideTruth(){
+    if(!reference.checked)return;
+    reference.checked=false;
+    reference.onchange();
+  }
+  return {update,dispose,hideTruth};
 }

@@ -1,0 +1,163 @@
+{
+  "local": [
+    {
+      "sample_id": "1-2-M1",
+      "file_path": "data/processed/spliced/1-2-M1.wav",
+      "method": "M1",
+      "natural_event": "",
+      "sample_rate": "16000",
+      "pcm_sha256": "375e428ff16bbf7292e9a359b9a17cd032402a56e42797cb1bc3161e5ac727f6",
+      "splice_samples": "[119680, 196000]"
+    },
+    {
+      "sample_id": "2-1-M3",
+      "file_path": "data/processed/spliced/2-1-M3.wav",
+      "method": "M3",
+      "natural_event": "",
+      "sample_rate": "16000",
+      "pcm_sha256": "a416b1fb8814c05349cf17ea796b5a450a255ffa634977982005af5240e42b1d",
+      "splice_samples": "[146080]"
+    },
+    {
+      "sample_id": "2-1-M5",
+      "file_path": "data/processed/spliced/2-1-M5.wav",
+      "method": "M5",
+      "natural_event": "",
+      "sample_rate": "16000",
+      "pcm_sha256": "933cb73a19492c68e7e27d6f86d8e95ae71eba6d6712a5ce9c7c986b99114466",
+      "splice_samples": "[218720]"
+    },
+    {
+      "sample_id": "1-2-M3",
+      "file_path": "data/processed/spliced/1-2-M3.wav",
+      "method": "M3",
+      "natural_event": "",
+      "sample_rate": "16000",
+      "pcm_sha256": "2babda9f9ef58ff403c31d48a3b25a4f25975c2eb56b0668c1a40cac0511c8ca",
+      "splice_samples": "[119680]"
+    },
+    {
+      "sample_id": "2-1-M4",
+      "file_path": "data/processed/spliced/2-1-M4.wav",
+      "method": "M4",
+      "natural_event": "",
+      "sample_rate": "16000",
+      "pcm_sha256": "d546e6e384d3bb5490da85b2527093b84ac7aee110734f1a87691d88cee488ba",
+      "splice_samples": "[146080]"
+    },
+    {
+      "sample_id": "1-2-B",
+      "file_path": "data/processed/alignment_16k/normal/1-2-B.wav",
+      "method": "",
+      "natural_event": "",
+      "sample_rate": "16000",
+      "pcm_sha256": "4e27d8cc910a6ac3180fe933511c1c883f48a5542aa9bd2e68ee7618b43a83f6",
+      "splice_samples": "[]"
+    },
+    {
+      "sample_id": "1-N1-1",
+      "file_path": "data/processed/alignment_16k/natural_events/1-N1-1.wav",
+      "method": "",
+      "natural_event": "移动桌子",
+      "sample_rate": "16000",
+      "pcm_sha256": "de1e372b5118ca0cadbc9b36f736f2d16c61cf96a0690d9599c3e0e4b9245eab",
+      "splice_samples": "[]"
+    },
+    {
+      "sample_id": "2-1-A",
+      "file_path": "data/processed/alignment_16k/normal/2-1-A.wav",
+      "method": "",
+      "natural_event": "",
+      "sample_rate": "16000",
+      "pcm_sha256": "cd8be46afcc46656d01dad720d5e2cddd2eb3f8d7dd6c094989ebb38ffbd6279",
+      "splice_samples": "[]"
+    },
+    {
+      "sample_id": "1-2-A",
+      "file_path": "data/processed/alignment_16k/normal/1-2-A.wav",
+      "method": "",
+      "natural_event": "",
+      "sample_rate": "16000",
+      "pcm_sha256": "4fc127d524ec83f44e77c4cf8400c28d320f1133d55dddbd8cac67de07f02907",
+      "splice_samples": "[]"
+    },
+    {
+      "sample_id": "2-N5-2",
+      "file_path": "data/processed/alignment_16k/natural_events/2-N5-2.wav",
+      "method": "",
+      "natural_event": "音量突然变化",
+      "sample_rate": "16000",
+      "pcm_sha256": "23b35f104cae682d36b1e5f1b12e2205387368a82bd0d086763065bd9359f390",
+      "splice_samples": "[]"
+    }
+  ],
+  "add": [
+    {
+      "file": "ADD2023_T2_E_00038698.wav",
+      "sha256": "bcf83840e2fa4e3509ee7629439b610a50c2ef459bc29872f93e92e92c71cc8c",
+      "boundaries": [
+        1.17,
+        2.56
+      ]
+    },
+    {
+      "file": "ADD2023_T2_E_00014136.wav",
+      "sha256": "62f89115865afd7196d0eaecf9d74625fd5496249699b59abf10121fd036133f",
+      "boundaries": [
+        1.87,
+        2.55,
+        3.39,
+        4.48
+      ]
+    },
+    {
+      "file": "ADD2023_T2_E_00042582.wav",
+      "sha256": "f440cf87279a704f9c1e5e3858e539894e6e8b022cc69355626af2932785930b",
+      "boundaries": [
+        3.49,
+        5.17
+      ]
+    },
+    {
+      "file": "ADD2023_T2_E_00011174.wav",
+      "sha256": "19559a0f0895b13626802dc00da867e2b488370e79fa9028a2ef5a6f552883c5",
+      "boundaries": [
+        2.39,
+        3.5
+      ]
+    },
+    {
+      "file": "ADD2023_T2_E_00046287.wav",
+      "sha256": "7d32edb9b8b93cb312842cbcf93b62979b4d9b27663982018ed3eb9d3a63e2e5",
+      "boundaries": [
+        0.23,
+        1.35
+      ]
+    },
+    {
+      "file": "ADD2023_T2_E_00039123.wav",
+      "sha256": "04060c6775917208f993a3bb0c946c8c02ccad353da09b0be99426a0c80a44a2",
+      "boundaries": []
+    },
+    {
+      "file": "ADD2023_T2_E_00037103.wav",
+      "sha256": "3758670c72e721fd8f508ab795f6be065a7029b90f8d1708fb2789e3ea68d190",
+      "boundaries": []
+    },
+    {
+      "file": "ADD2023_T2_E_00004325.wav",
+      "sha256": "5671989bdd60b5ee81a4848537342689b380eb3e72f925f9a72fead9ce6ac1e6",
+      "boundaries": []
+    },
+    {
+      "file": "ADD2023_T2_E_00019319.wav",
+      "sha256": "b904d363a6503d14a496c70e3fc23a4b64dffb192a1f8bfad3cba4962edbeb9a",
+      "boundaries": []
+    },
+    {
+      "file": "ADD2023_T2_E_00019197.wav",
+      "sha256": "ce02ea9c036a192fb4253ad74985100d85d68cb90f0e164a209ef9dda97ef9c8",
+      "boundaries": []
+    }
+  ]
+}

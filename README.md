@@ -4,7 +4,33 @@
 
 随着音频编辑技术的发展，人们可以通过删除、替换、插入等方式修改录音内容，从而改变说话人原本的表达含义。即使整段录音均由真人语音构成，也可能存在断章取义、观点篡改等问题。
 
-可选择 Unified V2 或 WBD 检查录音并复听可疑位置。
+系统默认使用深度融合检测，也可以切换声学特征检测和 WBD。可上传录音，或从自建和 ADD 2023 测试集各选出的 10 条示例中选择。示例经过人工挑选，包含误报和漏检，不用于估计整体性能。
+
+### 启动系统
+
+已有项目环境时，在项目根目录执行以下命令。
+
+```powershell
+conda activate asr2-hi
+python scripts/server.py
+```
+
+打开 [本地页面](http://127.0.0.1:8000)。新电脑可先使用 Python 3.11 创建 Conda 环境，再运行 `python -m pip install -r requirements-web.txt`。解码部分压缩格式还需要将 FFmpeg 加入 PATH。网页支持 200 MB 以内、最长 5 分钟的录音，所有声道合计最多 3200 万个采样值。多声道录音选取能量最大的声道。
+
+### 迁移与演示
+
+- 保留 `web/`、`scripts/`、`requirements-web.txt` 和 `.gitattributes`。正式模型参数、WBD 签名和阈值位于 `scripts/detectors.json`，服务启动时读取。网页不依赖实验输出目录。
+- WBD 和深度融合检测需要另外复制原有 `models/wbd/`，保持五组检查点的目录结构和各自的 `front.ckpt`、`back.ckpt`、`wav2vec.ckpt`、`CKPT.yaml`。签名包含 `scripts/features_wbd.py` 的文件字节，请保留 LF 换行。声学特征检测不需要这些检查点。
+- 音频和权重没有纳入 Git。自建示例路径见 `scripts/demo_samples.json` 中的 `file_path`，ADD 示例放在 `data/external/add2023/extracted/Track2/test/wav/`。缺少的录音会从列表隐藏。勾选“隐藏示例名称与类型”可以先演示检测，再通过“查看标注”核对真实位置。
+- 可运行 `python scripts/check_demo.py`，使用正式推理流程检查全部 20 条录音和三种方法，输出真实位置、录音等级、命中数和标记时间。命中容差为 ±50 毫秒。该命令不训练模型，不改写实验结果。
+
+### 判定与实验
+
+声学特征检测按五项特征的分类得分判断，深度融合检测在 WBD 峰值附近用 LPC 精定位后结合五项声学特征和 WBD 峰值评分。两者的录音分取最高候选分。WBD 的录音分取最高四帧的平均值，局部风险按单帧评分显示，因此两个等级可能不同。局部等级沿用录音阈值，仅供复听参考，未经单独校准。
+
+系统双阈值来自 ADD 验证集。低阈值对应召回率至少 95% 的目标，高阈值对应误报率不超过 5% 的目标。分数达到低阈值进入中风险，达到高阈值进入高风险。这些目标不保证在其他录音环境中成立。
+
+`scripts/compare_add_only.py five` 是单阈值对比实验，需要已有 ADD 数据划分和特征缓存。实验输出不会自动替换正式参数。`run_unified.py predict` 和 `run_wbd.py predict` 与网页共用检测策略。`run_unified.py evaluate`、`run_wbd.py legacy-predict` 和 `compare_fusion_f1.py` 用于复现早期实验。
 
 ## 2. 数据集构建
 

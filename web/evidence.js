@@ -82,9 +82,11 @@ export default function createEvidence(root, basis, duration, jump) {
       c.strokeStyle='#526bb2';c.lineWidth=1.5;c.stroke();
       c.fillStyle='#197d71';
       c.fillText('融合检测结果',8,119);
-      const px=x(peakTime(index)),py=frameY(data.peaks[index]);
-      c.fillStyle='#445da2';c.beginPath();c.arc(px,py,4,0,2*Math.PI);c.fill();
-      stroke(px,py,px,96,'#526bb2');
+      if(!probe.hidden){
+        const px=x(peakTime(index)),py=frameY(data.peaks[index]);
+        c.fillStyle='#445da2';c.beginPath();c.arc(px,py,4,0,2*Math.PI);c.fill();
+        stroke(px,py,px,96,'#526bb2');
+      }
     }
     const limit=y(data.threshold), upper=y(data.high);
     c.fillStyle='#d3475010';c.fillRect(0,top,w,upper-top);
@@ -146,21 +148,30 @@ export default function createEvidence(root, basis, duration, jump) {
   function select(t){
     if(!data || !data.scores.length)return;
     index=nearest(t);
+    // Never attribute a distant candidate's evidence to free listening.
+    if(Math.abs(time(index)-t)>(frames?data.step/2:.05)+1e-9){
+      basis.hidden=probe.hidden=true;
+      readout.textContent=t.toFixed(3)+' 秒 · 附近无评分点';
+      canvas.setAttribute('aria-valuetext',readout.textContent);
+      canvas.setAttribute('aria-valuenow',String(index));
+      if(fusion)draw();
+      return null;
+    }
     const label=describe(index);
     const score=data.scores[index];
     const level=score>=data.high?'high':score>=data.threshold?'medium':'low';
     const badge=document.createElement('span');
     badge.className='risk '+level;
-    badge.textContent={low:'低风险',medium:'中风险',high:'高风险'}[level];
+    badge.textContent='局部'+{low:'低风险',medium:'中风险',high:'高风险'}[level];
     const exact=Math.abs(time(index)-t)<1e-6;
     const prefix=exact?'当前点':frames?'最近帧':'最近候选';
     readout.replaceChildren(badge,document.createTextNode(prefix+' · '+time(index).toFixed(3)+' 秒'));
+    probe.hidden=false;
     if(fusion)draw();
     canvas.setAttribute('aria-valuenow',String(index));
     canvas.setAttribute('aria-valuetext',label+' · '+badge.textContent);
     if(!frames)contributions(index,exact);
     basis.hidden=frames;
-    probe.hidden=false;
     probe.style.left=(100*time(index)/duration)+'%';
     return exact ? badge.cloneNode(true) : null;
   }
@@ -212,12 +223,14 @@ export default function createEvidence(root, basis, duration, jump) {
       let closest=0;
       for(let i=1;i<data.peakFrames.length;i++)
         if(Math.abs(peakTime(i)-t)<Math.abs(peakTime(closest)-t))closest=i;
-      return closest;
+      return Math.abs(peakTime(closest)-t)<=.05 ? closest : null;
     }
-    return nearest(t);
+    const i=nearest(t);
+    return frames || Math.abs(time(i)-t)<=.05 ? i : null;
   }
   canvas.onpointermove=e=>{
     const i=atPointer(e);
+    if(i===null){tip.hidden=true;return;}
     const upper=fusion && e.offsetY<100;
     tip.hidden=false;
     tip.textContent=upper?peakTime(i).toFixed(3)+' 秒 · 边界响应':describe(i);
@@ -225,7 +238,11 @@ export default function createEvidence(root, basis, duration, jump) {
     tip.style.left=Math.max(edge,Math.min(canvas.clientWidth-edge,canvas.clientWidth*(upper?peakTime(i):time(i))/duration))+'px';
   };
   canvas.onpointerleave=canvas.onblur=()=>{tip.hidden=true;};
-  canvas.onclick=e=>{tip.hidden=true;jump(time(atPointer(e)));};
+  canvas.onclick=e=>{
+    tip.hidden=true;
+    const i=atPointer(e);
+    jump(i===null ? e.offsetX*duration/canvas.clientWidth : time(i));
+  };
   canvas.onkeydown=e=>{
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
     e.preventDefault();

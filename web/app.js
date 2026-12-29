@@ -5,7 +5,7 @@ const samples = $('#samples'), file = $('#file'), host = $('#player');
 const analyze = $('#analyze'), choose = $('#choose'), title = $('#title');
 const evidence = $('#evidence'), recent = new Map();
 const riskLabels = {low:'低风险', medium:'中风险', high:'高风险', unscored:'无法评级'};
-let mode = 'sample', method = 'fusion', upload, active, pending, player, timer;
+let mode = 'sample', method = 'fusion', upload, active, pending, queued, player, timer;
 let sequence = 0, loading = false;
 
 function tabs(id, key, value) {
@@ -37,13 +37,15 @@ async function request(path, options={}) {
   return response;
 }
 
+const currentJob = job => !!active && job?.track===active && job.method===method;
 function updateButton() {
-  analyze.disabled = !active || !!pending;
+  analyze.disabled = !active || currentJob(pending);
   let label = active?.results.has(method) ? '重新检测' : '开始检测';
   if (pending) {
     const seconds = Math.floor((performance.now()-pending.start)/1000);
-    const other = pending.track !== active ? '其他录音 · ' : '';
-    label = other+pending.label+' 检测中 · '+seconds+' 秒';
+    label = currentJob(pending) ? pending.label+' 检测中 · '+seconds+' 秒'
+      : currentJob(queued) ? '已排队 · 点击取消排队'
+      : queued ? '替换排队任务' : '加入检测队列';
   }
   $('#analyze span').textContent = label;
 }
@@ -51,22 +53,24 @@ function updateButton() {
 function render() {
   updateButton();
   const result = active?.results.get(method);
-  const current = active && pending?.track === active && pending.method === method;
+  const current = currentJob(pending);
   title.className = '';
   evidence.replaceChildren();
   evidence.hidden = true;
-  $('#name').textContent = active?.name || '';
+  $('#name').textContent = $('#blind').checked && active?.alias ? active.alias : active?.name || '';
   if (!active) {
     title.textContent = loading ? '加载录音' : '录音预览';
     return;
   }
   if (current) {
     title.textContent = pending.label+' 正在分析录音…';
+  } else if (currentJob(queued)) {
+    title.textContent = '等待'+pending.label+'完成后自动检测';
   } else if (result) {
     const count = result.points.length;
     const badge = document.createElement('span');
     badge.className = 'risk '+result.risk;
-    badge.textContent = riskLabels[result.risk];
+    badge.textContent = '录音'+riskLabels[result.risk];
     const summary = result.risk==='unscored' ? '无可评分的候选点'
       : count ? '发现 '+count+' 处可疑位置' : '未发现明显剪接痕迹';
     title.replaceChildren(badge,document.createTextNode(summary));
@@ -89,9 +93,10 @@ function render() {
   } else {
     title.textContent = '录音预览';
   }
-  const marks = current ? [] : result?.points || [];
+  const busy=current || currentJob(queued);
+  const marks = busy ? [] : result?.points || [];
   if (player) {
-    player.update(marks, current ? null : result?.chart);
+    player.update(marks, busy ? null : result?.chart);
   } else {
     const times = marks.map(m=>m.t.toFixed(3)+' 秒').join(' · ');
     placeholder(times || '波形不可用，仍可进行检测',false);
@@ -116,7 +121,7 @@ async function load(force=false) {
   showError();
   const isSample = mode === 'sample';
   const key = isSample ? samples.value : upload;
-  const name = isSample ? samples.selectedOptions[0]?.textContent : upload?.name;
+  const name = isSample ? samples.selectedOptions[0]?.dataset.filename : upload?.name;
   loading = !!key;
   render();
   if (!key) {
@@ -137,6 +142,8 @@ async function load(force=false) {
       const id = response.headers.get('X-Track');
       if (!id) throw new Error('未收到录音编号，请重新载入。');
       track = {id,name,bytes,results:new Map(),errors:new Map(),
+               alias:isSample?samples.selectedOptions[0].dataset.alias:null,
+               answer:isSample?samples.selectedOptions[0].dataset.answer:null,
                truth:JSON.parse(response.headers.get('X-Truth'))};
     }
     recent.delete(key);
@@ -175,14 +182,22 @@ function displayNotice() {
   }
 }
 
-analyze.onclick = async () => {
-  if (!active || pending) return;
-  // Keep the request bound to its originating recording even when the user switches tabs.
-  const track = active, scheme = method;
-  const label = $('#methods [aria-pressed=true]').textContent;
-  pending = {track,method:scheme,label,start:performance.now()};
+analyze.onclick = () => {
+  if (!active || currentJob(pending)) return;
+  const job={track:active,method,label:$('#methods [aria-pressed=true]').textContent};
+  if(pending){
+    queued=currentJob(queued)?null:job;
+    render();
+    return;
+  }
+  execute(job);
+};
+
+async function execute(job) {
+  const {track,method:scheme}=job;
+  pending = {...job,start:performance.now()};
   track.errors.delete(scheme);
-  displayNotice();
+  if(currentJob(pending))displayNotice();
   timer = setInterval(updateButton,1000);
   try {
     render();
@@ -200,14 +215,20 @@ analyze.onclick = async () => {
   } finally {
     clearInterval(timer);
     pending = null;
+    if(queued){
+      const next=queued;
+      queued=null;
+      return execute(next);
+    }
     render();
   }
-};
+}
 
 function switchSource(next) {
   mode = next;
   tabs('#source','mode',mode);
   samples.hidden = mode !== 'sample';
+  $('.blind').hidden = samples.hidden;
   choose.hidden = !samples.hidden;
   load();
 }
@@ -224,6 +245,13 @@ $('#methods').onclick = e => {
   render();
 };
 samples.onchange = ()=>load();
+$('#blind').onchange=()=>{
+  if($('#blind').checked)player?.hideTruth();
+  for(const option of samples.options){
+    if(option.dataset.answer)option.textContent=$('#blind').checked?option.dataset.alias:option.dataset.answer;
+  }
+  if(active)render();
+};
 choose.onclick = ()=>file.click();
 function selectUpload(next) {
   if (!next) return;
@@ -245,7 +273,19 @@ async function init() {
   const turn = sequence;
   try {
     const items = await (await request('/api/examples')).json();
-    samples.replaceChildren(...items.map(item=>new Option(item.name,item.id)));
+    const groups=new Map();
+    for(const [index,item] of items.entries()){
+      if(!groups.has(item.group))groups.set(item.group,document.createElement('optgroup'));
+      const alias=item.group+' · 示例 '+String(index+1).padStart(2,'0');
+      const option=new Option($('#blind').checked?alias:item.label,item.id);
+      option.dataset.alias=alias;
+      option.dataset.filename=item.name;
+      option.dataset.answer=item.label;
+      groups.get(item.group).append(option);
+    }
+    for(const [name,group] of groups)group.label=name+' · '+group.children.length+' 条';
+    samples.replaceChildren(...groups.values());
+    if(items.length)samples.selectedIndex=0;
     samples.disabled = !items.length;
     $('#source [data-mode=sample]').disabled = !items.length;
     if (turn === sequence || mode === 'sample') switchSource(items.length ? 'sample' : 'upload');

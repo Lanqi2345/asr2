@@ -24,15 +24,32 @@ def metrics(labels, scores, threshold):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["validation", "test", "predict", "check", "train54", "summary"])
+    parser.add_argument("stage", choices=["validation", "test", "predict", "legacy-predict", "check", "train54", "summary"])
     parser.add_argument("--weights", type=Path, default=ROOT / "models/wbd")
     parser.add_argument("--audio", type=Path)
-    parser.add_argument("--device", choices=["cpu", "cuda"],
-                        default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--device", choices=["cpu", "cuda"])
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--settings", type=Path)
     args = parser.parse_args()
     stage = args.stage
+    if stage == "predict":
+        from ui_detectors import WBD, run_system
+        if not args.audio:
+            parser.error("请用 --audio 指定录音")
+        if args.settings or args.weights != ROOT / "models/wbd" or args.device:
+            parser.error("predict 使用系统配置，自定义旧实验请用 legacy-predict")
+        out = args.output_dir or ROOT / "results/wbd_predict_v1"
+        if out.exists():
+            parser.error(f"{out} 已存在，请用 --output-dir 指定新目录")
+        y, rate, _ = read_audio(args.audio)
+        result = run_system(WBD, y, rate)
+        out.mkdir(parents=True)
+        write_json(out / "WBD_predict.json", result)
+        print("WBD", result["risk"], "辅助定位", [p["t"] for p in result["points"]])
+        return
+    if stage == "legacy-predict":
+        stage = "predict"
+    args.device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     if (stage == "predict") != bool(args.audio):
         parser.error("仅 predict 需要 --audio 文件路径")
     if args.settings and stage not in ("test", "predict"):
