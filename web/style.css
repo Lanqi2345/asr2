@@ -8,8 +8,15 @@ header{margin:0 2px 25px}
 h1{font-size:clamp(19px,3vw,26px);font-weight:700}
 h1 span{color:#08685e;margin-right:12px}
 header small{margin-left:auto;font-size:13px;color:#48675e}
-header small:before,.flag:before,.clear:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:#199879;vertical-align:2px}
-.flag:before{background:#eb803d}
+header small:before,.risk:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:#199879;vertical-align:2px}
+.risk{display:inline-block;vertical-align:middle;margin-right:10px;border-radius:8px;padding:4px 10px;font-size:14px;color:#526664;background:#edf2f1}
+.risk:before{background:currentColor;vertical-align:1px}
+.risk.low{color:#08715a;background:#e4f6ef}
+.risk.medium{color:#9d5208;background:#fff1dc}
+.risk.high{color:#b12f39;background:#ffecec}
+.row:has(#methods){flex-wrap:wrap}
+#methods{flex-wrap:wrap}
+#methods button{padding-inline:9px;white-space:nowrap}
 .panel{padding:24px 26px;background:white;border:1px solid #dbe6e2;border-radius:20px;box-shadow:0 4px 14px #123b3508}
 .settings{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:36px;margin-bottom:18px}
 .row{justify-content:space-between}

@@ -1,4 +1,4 @@
-"""Local HTTP API and static frontend for the two audio detectors."""
+"""Local HTTP API and static frontend for audio detectors."""
 import asyncio
 from collections import OrderedDict
 import hashlib
@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from audio_io import ROOT, read_audio, read_split
-from ui_detectors import POOL, UNIFIED, WBD, run, version
+from ui_detectors import POOL, UNIFIED, WBD, FUSION, run_system, version
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
@@ -108,8 +108,8 @@ async def audio(request: Request, example: str = "", suffix: str = ""):
         raise HTTPException(422, "无法读取录音，请检查音频格式及 FFmpeg 安装。") from exc
     y, rate, wav, truth = decoded
     key = secrets.token_urlsafe(24)
-    tracks[key] = (y, rate)
-    while len(tracks) > 1 and (len(tracks) > 12 or sum(a.nbytes for a, _ in tracks.values()) > 192 * 1024**2):
+    tracks[key] = (y, rate, {})
+    while len(tracks) > 1 and (len(tracks) > 12 or sum(a.nbytes for a, _, _ in tracks.values()) > 192 * 1024**2):
         tracks.popitem(last=False)
     return Response(wav, media_type="audio/wav", headers={
         "X-Track": key, "X-Truth": json.dumps(truth)
@@ -117,24 +117,25 @@ async def audio(request: Request, example: str = "", suffix: str = ""):
 
 
 @app.post("/api/detect/{method}")
-async def detect(method: Literal["unified", "wbd"], request: Request):
+async def detect(method: Literal["fusion", "unified", "wbd"], request: Request):
     key = request.headers.get("x-track", "")
     if key not in tracks:
         raise HTTPException(410, "录音已释放，请重新载入。")
     tracks.move_to_end(key)
-    y, rate = tracks[key]
-    scheme = WBD if method == "wbd" else UNIFIED
+    y, rate, cache = tracks[key]
+    scheme = {"fusion":FUSION, "wbd":WBD, "unified":UNIFIED}[method]
+    label = {FUSION: "深度融合检测", UNIFIED: "声学特征检测", WBD: "WBD"}[scheme]
     if scheme == UNIFIED and (rate < 8000 or len(y) < 2 * rate):
-        raise HTTPException(422, "Unified V2 需要至少 2 秒、采样率不低于 8 kHz 的录音。")
-    if scheme == WBD and len(y) < .08 * rate:
-        raise HTTPException(422, "WBD 需要至少 80 毫秒的录音。")
+        raise HTTPException(422, f"{label}需要至少 2 秒、采样率不低于 8 kHz 的录音。")
+    if scheme in (WBD,FUSION) and len(y) < .08 * rate:
+        raise HTTPException(422, f"{label}需要至少 80 毫秒的录音。")
     try:
         # One inference worker keeps the model caches shared and the HTTP loop free.
         return await asyncio.get_running_loop().run_in_executor(
-            POOL, lambda: run(scheme, version(scheme), y, rate))
+            POOL, lambda: run_system(scheme, version(scheme), y, rate, cache))
     except Exception as exc:
         log.exception("%s inference failed", scheme)
-        raise HTTPException(500, f"{scheme} 检测失败，{exc}") from exc
+        raise HTTPException(500, f"{label}失败，{exc}") from exc
 
 
 # Windows may map .js to text/plain, which browsers reject for ES modules.

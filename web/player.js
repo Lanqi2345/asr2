@@ -1,3 +1,5 @@
+import createEvidence from './evidence.js';
+
 // One audio element per recording. Changing methods only replaces the markers.
 export default function createPlayer(host, {bytes, truth}) {
   if (bytes.byteLength <= 44 || bytes.byteLength % 2 || new DataView(bytes).getUint32(0) !== 0x52494646)
@@ -18,6 +20,7 @@ export default function createPlayer(host, {bytes, truth}) {
       <option value="1" selected>1.0 ×</option><option value="1.25">1.25 ×</option><option value="1.5">1.5 ×</option></select>
     </div>
     <div class="error" role="status"></div>
+    <section class="scores" hidden></section>
     <div class="review">
       <div class="strip predictions">
         <strong>定位复听</strong><div class="buttons"></div>
@@ -49,6 +52,11 @@ export default function createPlayer(host, {bytes, truth}) {
   const duration = pcm.length / 16000;
   const main = get('.main'), zoom = get('.zoom');
   let selected, end = null, animation = null;
+  const graph = createEvidence(get('.scores'), duration, t=>{
+    const alarm=marks.find(m=>Math.abs(m.t-t)<1e-6);
+    if(alarm)show(alarm);else free(t);
+    seek(t);
+  });
   audio.preload = 'auto';
   audio.src = url;
   const pad = n => String(n).padStart(2,'0');
@@ -140,6 +148,7 @@ export default function createPlayer(host, {bytes, truth}) {
     const label=clock(audio.ended || t>=duration ? totalSeconds : t);
     if(get('.clock b').textContent!==label)get('.clock b').textContent=label;
     get('.cursor').style.left=(100*t/duration)+'%';
+    graph.position(t);
     main.setAttribute('aria-valuenow',t.toFixed(2));
     if(!audio.paused) animation=requestAnimationFrame(tick);
   }
@@ -185,10 +194,11 @@ export default function createPlayer(host, {bytes, truth}) {
     const valid=a>=0 && b>=0 && stop>start;
     get('.listen').disabled=!valid;
     get('.listen').textContent=!valid?'复听片段':a===b?'复听前后 '+a+' 秒':'复听前 '+a+' / 后 '+b+' 秒';
-    get('output').textContent=valid?start.toFixed(3)+' – '+stop.toFixed(3)+' 秒':'请选择有效时长';
+    get('.range output').textContent=valid?start.toFixed(3)+' – '+stop.toFixed(3)+' 秒':'请选择有效时长';
   }
   function show(m){
     selected=m;
+    graph.select(m.t);
     centerInput.value=m.t.toFixed(3);
     get('.detail b').textContent=m.t.toFixed(3)+' 秒';
     updateRange();
@@ -213,6 +223,7 @@ export default function createPlayer(host, {bytes, truth}) {
     get('.reference').hidden=!reference.checked;
     if(!reference.checked && selected.reference)free(audio.currentTime);
     paint(main,0,duration,false);
+    graph.references(reference.checked ? refs : []);
   };
   centerInput.onchange=()=>{
     free(Number.isFinite(centerInput.valueAsNumber)?centerInput.valueAsNumber:selected.t);
@@ -230,13 +241,20 @@ export default function createPlayer(host, {bytes, truth}) {
     seek(selected.t);
   };
   free(0);
-  function update(next){
-    if(next===marks || (!marks.length && !next.length))return;
+  let chart=null;
+  function update(next,data=null){
+    if(chart===data && (next===marks || (!marks.length && !next.length)))return;
+    chart=data;
     marks.forEach(m=>buttons.delete(m));
     get('.predictions .buttons').replaceChildren();
     marks=next;
     marks.forEach(add);
-    if(marks.length)show(marks[0]);else free(audio.currentTime);
+    const best=graph.set(chart,marks);
+    graph.position(audio.currentTime);
+    if(chart?.kind==='fusion' && best!=null){
+      const alarm=marks.find(m=>m.t===best);
+      if(alarm)show(alarm);else free(best);
+    }else if(marks.length)show(marks[0]);else free(audio.currentTime);
     paint(main,0,duration,false);
   }
   zoom.onclick=e=>{const [a,b]=bounds();free(a+e.offsetX/zoom.clientWidth*(b-a));seek(selected.t);};
@@ -254,6 +272,7 @@ export default function createPlayer(host, {bytes, truth}) {
   observer.observe(main);
   observer.observe(zoom);
   function dispose(){
+    graph.dispose();
     observer.disconnect();cancelAnimationFrame(animation);
     audio.onpause=audio.onplay=null;
     audio.pause();audio.removeAttribute('src');audio.load();

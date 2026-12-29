@@ -4,7 +4,8 @@ const $ = selector => document.querySelector(selector);
 const samples = $('#samples'), file = $('#file'), host = $('#player');
 const analyze = $('#analyze'), choose = $('#choose'), title = $('#title');
 const evidence = $('#evidence'), recent = new Map();
-let mode = 'sample', method = 'unified', upload, active, pending, player, timer;
+const riskLabels = {low:'低风险', medium:'中风险', high:'高风险', unscored:'无法评级'};
+let mode = 'sample', method = 'fusion', upload, active, pending, player, timer;
 let sequence = 0, loading = false;
 
 function tabs(id, key, value) {
@@ -63,8 +64,12 @@ function render() {
     title.textContent = pending.label+' 正在分析录音…';
   } else if (result) {
     const count = result.points.length;
-    title.textContent = count ? '发现 '+count+' 处可疑位置' : '未发现达到阈值的剪接痕迹';
-    title.className = count ? 'flag' : 'clear';
+    const badge = document.createElement('span');
+    badge.className = 'risk '+result.risk;
+    badge.textContent = riskLabels[result.risk];
+    const summary = result.risk==='unscored' ? '无可评分的候选点'
+      : count ? '发现 '+count+' 处可疑位置' : '未发现明显剪接痕迹';
+    title.replaceChildren(badge,document.createTextNode(summary));
     const name = document.createElement('strong');
     name.textContent = $('#methods [aria-pressed=true]').textContent;
     evidence.append(name);
@@ -80,7 +85,7 @@ function render() {
   }
   const marks = current ? [] : result?.points || [];
   if (player) {
-    player.update(marks);
+    player.update(marks, current ? null : result?.chart);
   } else {
     const times = marks.map(m=>m.t.toFixed(3)+' 秒').join(' · ');
     placeholder(times || '波形不可用，仍可进行检测',false);
@@ -179,7 +184,9 @@ analyze.onclick = async () => {
       method:'POST',headers:{'X-Track':track.id}
     });
     const result = await response.json();
-    if (!Array.isArray(result.points)) throw new Error('未收到有效的检测结果。');
+    if (!Array.isArray(result.points) || !Object.hasOwn(riskLabels,result.risk)
+        || !Number.isFinite(result.chart?.high) || !(result.chart.threshold<result.chart.high))
+      throw new Error('未收到有效的分级结果，请重启后端并刷新页面。');
     track.results.set(scheme,result);
   } catch (error) {
     track.errors.set(scheme,error);
