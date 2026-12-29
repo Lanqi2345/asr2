@@ -1,11 +1,16 @@
 // Scores are plotted in the detector's native units against the same time axis as the waveform.
-export default function createEvidence(root, duration, jump) {
+const names = {
+  '突变孤立性':'孤立的波形突变', '预测残差':'波形连续性变化', 'LPC 预测残差':'波形连续性变化',
+  '高频能量集中度':'高频能量集中', '瞬态密度':'短时突变密度', '增益变化':'音量变化',
+  'WBD 峰值':'深度模型边界响应'
+};
+export default function createEvidence(root, basis, duration, jump) {
   root.innerHTML = `
     <div class="score-head">
       <strong></strong>
-      <span class="top-key" hidden>计分最高 4 帧</span>
-      <span class="limit"></span>
-      <span class="upper-limit"></span>
+      <span class="top-key" hidden>参与判断的四帧</span>
+      <span class="limit">低阈值</span>
+      <span class="upper-limit">高阈值</span>
       <span class="alarm-key">可疑位置</span>
       <span class="truth-key" hidden>真实位置</span>
     </div>
@@ -13,28 +18,21 @@ export default function createEvidence(root, duration, jump) {
       <canvas tabindex="0" role="slider" aria-label="检测评分，左右键选择时间点" aria-valuemin="0"></canvas>
       <i class="play-line"></i><i class="probe" hidden></i><output hidden></output>
     </div>
-    <div class="score-readout"><span></span><button type="button">定位最高分</button></div>
-    <div class="alignment" hidden>
-      <div>WBD 峰值<b></b></div>
-      <div>LPC 精定位<b></b></div>
-      <div>位置偏移<b></b></div>
-      <div>融合分 − 低阈值<b></b></div>
-    </div>
+    <div class="score-readout"><span aria-live="polite"></span><button type="button">定位最强响应</button></div>`;
+  basis.innerHTML = `
     <details open>
-      <summary>特征贡献 <span></span></summary>
+      <summary>判断依据 <span></span></summary>
       <div class="term-key"><span>降低得分</span><span>提高得分</span></div>
-      <div class="term-totals" hidden></div>
       <div class="terms"></div>
     </details>`;
   const get=s=>root.querySelector(s);
   const canvas=get('canvas'), tip=get('output'), probe=get('.probe'), line=get('.play-line');
-  const details=get('details'), readout=get('.score-readout span');
+  const details=basis.querySelector('details');
+  const readout=get('.score-readout span');
   let data=null, frames=false, fusion=false, alarms=[], refs=[], best=0, index=0, low, high, termScale;
-  const alignment=get('.alignment');
   const peakTime=i=>data.peakFrames[i]*data.step;
   const time=i=>frames ? i*data.step : data.times[i];
-  const signed=v=>(v>0?'+':'')+v.toFixed(3);
-  const describe=i=>time(i).toFixed(fusion?5:3)+' 秒 · '+(frames?'帧分 ':fusion?'融合分 ':'候选得分 ')+data.scores[i].toFixed(4);
+  const describe=i=>time(i).toFixed(3)+' 秒'+(alarms.some(p=>p.t===time(i))?' · 可疑位置':'');
   function nearest(t){
     if(frames)return Math.max(0,Math.min(data.scores.length-1,Math.round(t/data.step)));
     let a=0,b=data.times.length-1;
@@ -77,21 +75,21 @@ export default function createEvidence(root, duration, jump) {
       // Independent vertical scales, identical time coordinates.
       const frameY=v=>96-70*v;
       c.textAlign='left';c.fillStyle='#4b5d92';
-      c.fillText('WBD 帧分  ·  0 – 1',8,15);
+      c.fillText('深度模型边界响应',8,15);
       stroke(0,96,w,96,'#d9e1f1');
       c.beginPath();
       data.curve.forEach((v,i)=>c.lineTo(x(i*data.step),frameY(v)));
       c.strokeStyle='#526bb2';c.lineWidth=1.5;c.stroke();
       c.fillStyle='#197d71';
-      c.fillText('融合分  ·  '+low+' – '+high,8,119);
+      c.fillText('融合检测结果',8,119);
       const px=x(peakTime(index)),py=frameY(data.peaks[index]);
       c.fillStyle='#445da2';c.beginPath();c.arc(px,py,4,0,2*Math.PI);c.fill();
       stroke(px,py,px,96,'#526bb2');
     }
-    for(const value of [low,(low+high)/2,high])stroke(0,y(value),w,y(value),'#d9e7e3');
     const limit=y(data.threshold), upper=y(data.high);
     c.fillStyle='#d3475010';c.fillRect(0,top,w,upper-top);
     c.fillStyle='#f08c3412';c.fillRect(0,upper,w,limit-upper);
+    c.fillStyle='#1697750c';c.fillRect(0,limit,w,bottom-limit);
     if(frames){
       const shade=c.createLinearGradient(0,top,0,bottom);
       shade.addColorStop(0,'#09837355');shade.addColorStop(1,'#09837308');
@@ -121,58 +119,55 @@ export default function createEvidence(root, duration, jump) {
         stroke(px,2,px,10,'#7954b7',2.5);
       }
     }
-    if(fusion)return;
-    c.fillStyle='#49625f';c.textAlign='left';
-    c.fillText(String(high),6,12);
-    c.fillText(String(low),6,bottom-4);
   }
-  function contributions(i){
-    const values=data.terms[i];
-    get('summary span').textContent=time(i).toFixed(fusion?5:3)+' 秒';
-    if(fusion){
-      const acoustic=values.slice(0,5).reduce((sum,v)=>sum+v,0);
-      get('.term-totals').textContent='五项声学贡献 '+signed(acoustic)+'　 ·　 WBD 贡献 '+signed(values[5]);
-    }
-    const rows=values.map((v,k)=>{
+  function contributions(i,exact){
+    const ranked=data.terms[i].map((v,k)=>({v,label:names[data.labels[k]] || data.labels[k],
+      boundary:data.labels[k]==='WBD 峰值'})).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v));
+    details.querySelector('summary span').textContent=(exact?'':'最近候选 · ')+time(i).toFixed(3)+' 秒';
+    const oneSided=basis.classList.contains('positive-only');
+    const rows=ranked.map(({v,label,boundary})=>{
       const item=document.createElement('div');
       const name=document.createElement('span'),axis=document.createElement('i');
-      const bar=document.createElement('i'),value=document.createElement('b');
-      name.textContent=data.labels[k];
-      value.textContent=v===null?'缺失':signed(v);
+      const bar=document.createElement('i');
+      name.textContent=label;
+      item.classList.toggle('boundary',boundary);
+      item.setAttribute('role','img');
+      item.setAttribute('aria-label',label+'，'+(v>0?'提高得分':v<0?'降低得分':'无贡献'));
       if(v!==null){
-        bar.style.width=((root.classList.contains('positive-only')?100:50)*Math.abs(v)/termScale)+'%';
+        bar.style.width=((oneSided?100:50)*Math.abs(v)/termScale)+'%';
         bar.className=v<0?'minus':'plus';
         axis.append(bar);
       }
-      item.append(name,axis,value);
+      item.append(name,axis);
       return item;
     });
-    get('.terms').replaceChildren(...rows);
+    details.querySelector('.terms').replaceChildren(...rows);
   }
   function select(t){
     if(!data || !data.scores.length)return;
     index=nearest(t);
     const label=describe(index);
-    readout.textContent=(frames?'':'最近候选 · ')+label;
-    if(fusion){
-      const delta=data.scores[index]-data.threshold;
-      const alarm=alarms.some(p=>p.t===time(index));
-      const state=alarm?'可疑位置':delta<0?'低于低阈值':'邻近合并';
-      readout.textContent=label+' · '+state;
-      const values=[peakTime(index).toFixed(3)+' s · '+data.peaks[index].toFixed(4),
-        time(index).toFixed(5)+' s',signed((time(index)-peakTime(index))*1000)+' ms',signed(delta)];
-      alignment.querySelectorAll('b').forEach((el,k)=>el.textContent=values[k]);
-      draw();
-    }
+    const score=data.scores[index];
+    const level=score>=data.high?'high':score>=data.threshold?'medium':'low';
+    const badge=document.createElement('span');
+    badge.className='risk '+level;
+    badge.textContent={low:'低风险',medium:'中风险',high:'高风险'}[level];
+    const exact=Math.abs(time(index)-t)<1e-6;
+    const prefix=exact?'当前点':frames?'最近帧':'最近候选';
+    readout.replaceChildren(badge,document.createTextNode(prefix+' · '+time(index).toFixed(3)+' 秒'));
+    if(fusion)draw();
     canvas.setAttribute('aria-valuenow',String(index));
-    canvas.setAttribute('aria-valuetext',label);
-    if(!frames)contributions(index);
+    canvas.setAttribute('aria-valuetext',label+' · '+badge.textContent);
+    if(!frames)contributions(index,exact);
+    basis.hidden=frames;
     probe.hidden=false;
     probe.style.left=(100*time(index)/duration)+'%';
+    return exact ? badge.cloneNode(true) : null;
   }
   function set(chart,marks){
     data=chart;alarms=marks;
     root.hidden=!data;
+    basis.hidden=true;
     tip.hidden=probe.hidden=true;
     if(!data)return;
     frames=data.kind==='frames';
@@ -181,13 +176,10 @@ export default function createEvidence(root, duration, jump) {
     index=0;
     root.classList.toggle('fusion',fusion);
     const positiveOnly=fusion && data.terms.every(row=>row.every(v=>v>=0));
-    root.classList.toggle('positive-only',positiveOnly);
-    get('.term-key').hidden=positiveOnly;
-    get('.term-totals').hidden=!fusion;
-    alignment.hidden=!fusion || !count;
-    get('strong').textContent=frames?'WBD · 逐帧边界评分':fusion?'深度融合检测 · 边界与融合评分':'声学特征检测 · 五项特征评分';
-    get('.limit').textContent='低阈值 '+data.threshold.toFixed(4);
-    get('.upper-limit').textContent='高阈值 '+data.high.toFixed(4);
+    basis.classList.toggle('positive-only',positiveOnly);
+    details.querySelector('.term-key').hidden=positiveOnly;
+    get('strong').textContent=frames?'边界响应曲线':fusion?'检测证据':'声学变化';
+    get('.limit').hidden=get('.upper-limit').hidden=!count;
     get('.alarm-key').textContent=frames?'辅助定位':'可疑位置';
     get('.top-key').hidden=!frames;
     get('.alarm-key').hidden=!alarms.length;
@@ -195,6 +187,7 @@ export default function createEvidence(root, duration, jump) {
     get('.plot').hidden=!count;
     get('button').hidden=!count;
     details.hidden=frames || !count;
+    details.open=alarms.length>0;
     if(!count){
       readout.textContent='没有可评分的候选点';
       return;
@@ -227,7 +220,7 @@ export default function createEvidence(root, duration, jump) {
     const i=atPointer(e);
     const upper=fusion && e.offsetY<100;
     tip.hidden=false;
-    tip.textContent=upper?peakTime(i).toFixed(3)+' 秒 · WBD 峰值 '+data.peaks[i].toFixed(4):describe(i);
+    tip.textContent=upper?peakTime(i).toFixed(3)+' 秒 · 边界响应':describe(i);
     const edge=tip.offsetWidth/2+4;
     tip.style.left=Math.max(edge,Math.min(canvas.clientWidth-edge,canvas.clientWidth*(upper?peakTime(i):time(i))/duration))+'px';
   };

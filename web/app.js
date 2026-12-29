@@ -73,11 +73,17 @@ function render() {
     const name = document.createElement('strong');
     name.textContent = $('#methods [aria-pressed=true]').textContent;
     evidence.append(name);
-    for (const [label,value] of result.evidence || []) {
-      const row = document.createElement('span'), number = document.createElement('b');
-      number.textContent = value;
-      row.append(label,number);
-      evidence.append(row);
+    if (result.risk!=='unscored') {
+      const scale=document.createElement('div');
+      scale.className='risk-scale';
+      scale.setAttribute('aria-hidden','true');
+      for(const level of ['low','medium','high']){
+        const segment=document.createElement('span');
+        segment.className=level+(level===result.risk?' active':'');
+        segment.textContent=riskLabels[level];
+        scale.append(segment);
+      }
+      evidence.append(scale);
     }
     evidence.hidden = false;
   } else {

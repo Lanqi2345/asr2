@@ -27,6 +27,7 @@ export default function createPlayer(host, {bytes, truth}) {
         <label class="toggle"><input type="checkbox"> 显示真实位置</label>
       </div>
       <div class="strip reference" hidden><strong>真实位置</strong><div class="buttons"></div></div>
+      <section class="basis" hidden></section>
       <div class="detail">
         <div><b></b><small></small></div>
         <canvas class="zoom" aria-label="中心附近 100 毫秒局部波形"></canvas>
@@ -52,7 +53,7 @@ export default function createPlayer(host, {bytes, truth}) {
   const duration = pcm.length / 16000;
   const main = get('.main'), zoom = get('.zoom');
   let selected, end = null, animation = null;
-  const graph = createEvidence(get('.scores'), duration, t=>{
+  const graph = createEvidence(get('.scores'), get('.basis'), duration, t=>{
     const alarm=marks.find(m=>Math.abs(m.t-t)<1e-6);
     if(alarm)show(alarm);else free(t);
     seek(t);
@@ -66,7 +67,7 @@ export default function createPlayer(host, {bytes, truth}) {
   get('.clock span').textContent = clock(totalSeconds);
   const reference=get('.toggle input'), centerInput=get('.center');
   const before=get('.before'), after=get('.after'), adjust=get('.adjust');
-  const refs=(truth || []).map(t=>({t, note:'真实剪接位置 · 来自示例录音标注', reference:true}));
+  const refs=(truth || []).map(t=>({t, reference:true}));
   get('.toggle').hidden = !Array.isArray(truth);
   adjust.onclick=()=>{
     const panel=get('.range');
@@ -198,12 +199,13 @@ export default function createPlayer(host, {bytes, truth}) {
   }
   function show(m){
     selected=m;
-    graph.select(m.t);
+    const badge=graph.select(m.t);
     centerInput.value=m.t.toFixed(3);
     get('.detail b').textContent=m.t.toFixed(3)+' 秒';
+    if(badge)get('.detail b').prepend(badge);
     updateRange();
-    get('.detail small').textContent=m.note || '';
-    get('.detail small').hidden=!m.note;
+    get('.detail small').textContent=m.reference?'真实剪接位置':marks.includes(m)?'可疑剪接位置':'';
+    get('.detail small').hidden=!get('.detail small').textContent;
     buttons.forEach((el,point)=>el.setAttribute('aria-pressed',String(point===m)));
     paint(zoom,...bounds(),true);
   }
@@ -212,7 +214,7 @@ export default function createPlayer(host, {bytes, truth}) {
   }
   function add(m,i){
     const button=document.createElement('button');
-    button.textContent=pad(i+1)+'　'+m.t.toFixed(3)+' s';
+    button.textContent=pad(i+1)+'　'+m.t.toFixed(3)+' 秒';
     button.onclick=()=>{show(m);seek(m.t);};
     get(m.reference?'.reference .buttons':'.predictions .buttons').appendChild(button);
     buttons.set(m,button);
