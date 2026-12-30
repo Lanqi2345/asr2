@@ -14,7 +14,6 @@
 | 使用默认的深度融合检测或 WBD | 作者发布的 WBD 检查点 | 3 |
 | 使用 20 条内置示例 | 仓库中的 `examples/` | 2 |
 | 下载完整 ADD 2023 Track 2 测试集（可选） | 官方分卷文件 | 4 |
-| 查看实验入口和评分规则 | 对应实验的数据划分、参数和缓存 | 5 |
 
 以下以 Windows、[Miniconda](https://www.anaconda.com/download/success) 和 [Git](https://git-scm.com/downloads/win) 为例。打开 Anaconda PowerShell Prompt，在想存放项目的目录执行以下命令。
 
@@ -118,23 +117,3 @@ Test-Path "$add/extracted/Track2/test/wav/ADD2023_T2_E_00038698.wav"
 ```
 
 两个检查都应返回 `True`。完整测试集用于实验，不会改变网页的 20 条固定示例。
-
-## 5. 判定与实验
-
-声学特征检测按五项特征的分类得分判断，深度融合检测在 WBD 峰值附近用 LPC 精定位后结合五项声学特征和 WBD 峰值评分。两者的录音分取最高候选分。WBD 的录音分取最高四帧的平均值，局部风险按单帧评分显示，因此两个等级可能不同。局部等级沿用录音阈值，仅供复听参考，未经单独校准。
-
-系统双阈值来自 ADD 验证集。低阈值对应召回率至少 95% 的目标，高阈值对应误报率不超过 5% 的目标。分数达到低阈值进入中风险，达到高阈值进入高风险。这些目标不保证在其他录音环境中成立。
-
-`scripts/compare_add_only.py five` 是单阈值对比实验，需要已有 ADD 数据划分和特征缓存。实验输出不会自动替换正式参数。`run_unified.py predict` 和 `run_wbd.py predict` 与网页共用检测策略。`run_unified.py evaluate`、`run_wbd.py legacy-predict` 和 `compare_fusion_f1.py` 用于复现早期实验。
-
-网页依赖见 `requirements-web.txt`。需要完整实验依赖时，在单独的 Python 3.11 环境运行 `python -m pip install -r requirements.txt`。其中包含 GitHub 下载项。仅下载 ADD 分卷无法复现全部历史实验，例如 `scripts/study_add23.py` 还读取 `data/external/add2023/manifest.csv`。该清单及历史缓存未随 Git 发布，复现原实验需另行获取。
-
-## 6. 常见问题
-
-| 现象 | 处理方法 |
-|---|---|
-| 终端无法识别 `conda` | 从开始菜单打开 Anaconda PowerShell Prompt |
-| 找不到 `scripts/server.py` | 确认当前目录包含 `scripts/`、`web/` 和 `requirements-web.txt` |
-| 出现 `ModuleNotFoundError` | 激活 `asr2-hi` 后重新执行 `python -m pip install -r requirements-web.txt` |
-| 端口 8000 已被占用 | 若已有本项目服务，直接打开本地页面。也可在项目根目录执行 `python -m uvicorn server:app --app-dir scripts --host 127.0.0.1 --port 8001`，再访问 [备用地址](http://127.0.0.1:8001) |
-| 提示 WBD 权重缺失或不匹配 | 检查权重目录和第 3 节的签名要求。暂时没有权重时请选择声学特征检测 |
