@@ -23,7 +23,7 @@ from ui_detectors import POOL, UNIFIED, WBD, FUSION, LABELS, run_system
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
-ADD_AUDIO = ROOT / "data/external/add2023/extracted/Track2/test/wav"
+ADD_AUDIO = ROOT / "examples/add"
 DEMO = json.loads(Path(__file__).with_name("demo_samples.json").read_text(encoding="utf-8"))
 FORMATS = {"wav", "mp3", "m4a", "flac", "ogg", "aac", "opus", "wma"}
 MAX_UPLOAD = 200 * 1024**2
@@ -47,7 +47,7 @@ def examples():
     items = {}
     for row in DEMO["local"]:
         path = (ROOT / row["file_path"]).resolve()
-        if path.is_relative_to(ROOT / "data") and path.is_file():
+        if path.is_relative_to(ROOT / "examples/local") and path.is_file():
             items[row["sample_id"]] = (path, row)
     # ADD boundaries are seconds from the test annotations, not model predictions.
     for row in DEMO["add"]:

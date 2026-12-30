@@ -2,7 +2,7 @@
   "local": [
     {
       "sample_id": "1-2-M1",
-      "file_path": "data/processed/spliced/1-2-M1.wav",
+      "file_path": "examples/local/1-2-M1.wav",
       "method": "M1",
       "natural_event": "",
       "sample_rate": "16000",
@@ -11,7 +11,7 @@
     },
     {
       "sample_id": "2-1-M3",
-      "file_path": "data/processed/spliced/2-1-M3.wav",
+      "file_path": "examples/local/2-1-M3.wav",
       "method": "M3",
       "natural_event": "",
       "sample_rate": "16000",
@@ -20,7 +20,7 @@
     },
     {
       "sample_id": "2-1-M5",
-      "file_path": "data/processed/spliced/2-1-M5.wav",
+      "file_path": "examples/local/2-1-M5.wav",
       "method": "M5",
       "natural_event": "",
       "sample_rate": "16000",
@@ -29,7 +29,7 @@
     },
     {
       "sample_id": "1-2-M3",
-      "file_path": "data/processed/spliced/1-2-M3.wav",
+      "file_path": "examples/local/1-2-M3.wav",
       "method": "M3",
       "natural_event": "",
       "sample_rate": "16000",
@@ -38,7 +38,7 @@
     },
     {
       "sample_id": "2-1-M4",
-      "file_path": "data/processed/spliced/2-1-M4.wav",
+      "file_path": "examples/local/2-1-M4.wav",
       "method": "M4",
       "natural_event": "",
       "sample_rate": "16000",
@@ -47,7 +47,7 @@
     },
     {
       "sample_id": "1-2-B",
-      "file_path": "data/processed/alignment_16k/normal/1-2-B.wav",
+      "file_path": "examples/local/1-2-B.wav",
       "method": "",
       "natural_event": "",
       "sample_rate": "16000",
@@ -56,7 +56,7 @@
     },
     {
       "sample_id": "1-N1-1",
-      "file_path": "data/processed/alignment_16k/natural_events/1-N1-1.wav",
+      "file_path": "examples/local/1-N1-1.wav",
       "method": "",
       "natural_event": "移动桌子",
       "sample_rate": "16000",
@@ -65,7 +65,7 @@
     },
     {
       "sample_id": "2-1-A",
-      "file_path": "data/processed/alignment_16k/normal/2-1-A.wav",
+      "file_path": "examples/local/2-1-A.wav",
       "method": "",
       "natural_event": "",
       "sample_rate": "16000",
@@ -74,7 +74,7 @@
     },
     {
       "sample_id": "1-2-A",
-      "file_path": "data/processed/alignment_16k/normal/1-2-A.wav",
+      "file_path": "examples/local/1-2-A.wav",
       "method": "",
       "natural_event": "",
       "sample_rate": "16000",
@@ -83,7 +83,7 @@
     },
     {
       "sample_id": "2-N5-2",
-      "file_path": "data/processed/alignment_16k/natural_events/2-N5-2.wav",
+      "file_path": "examples/local/2-N5-2.wav",
       "method": "",
       "natural_event": "音量突然变化",
       "sample_rate": "16000",
